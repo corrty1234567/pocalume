@@ -88,7 +88,7 @@ export function Home() {
   const { data, go, idx, show } = useApp()
   const summary = stats(data.cards, data.records)
   const recent = [...data.cards].sort((a, b) => b.created - a.created).slice(0, 6)
-  const cards = seriesMap(data.cards, (c) => idx.get(c.batch)!.series)
+  const cards = seriesMap(data.cards, (c) => idx.links(c).series)
   const newest = idx
     .list('series')
     .filter((s) => cards.has(s.id))
@@ -247,7 +247,7 @@ export function SeriesPage({ series }: { series?: Entity }) {
       </Empty>
     )
   const batches = idx.list('batch').filter((b) => b.series === series.id)
-  const cards = data.cards.filter((c) => idx.get(c.batch)?.series === series.id)
+  const cards = data.cards.filter((c) => idx.links(c).series === series.id)
   const grouped = seriesMap(cards, (c) => c.batch)
   const addBatch = () => show(<EntityForm kind="batch" group={series.group} series={series.id} />)
   return (
@@ -279,7 +279,7 @@ export function SeriesPage({ series }: { series?: Entity }) {
             新增批次
           </button>
         </Section>
-        {batches.length ? (
+        {batches.length > 0 && (
           <div className="series-grid">
             {batches.map((b) => {
               const items = grouped.get(b.id) || []
@@ -294,51 +294,37 @@ export function SeriesPage({ series }: { series?: Entity }) {
               )
             })}
           </div>
-        ) : (
-          <Empty text="新增批次後，就能為這個系列加入小卡" />
         )}
       </section>
-      {batches.length > 0 && (
-        <section>
-          <Section icon={<Album />} title={'系列小卡（' + cards.length + '）'}>
-            {cards.length > 0 && (
-              <button className="link" onClick={() => go('cards', { series: series.id })}>
-                在圖鑑中查看
-                <ChevronRight />
-              </button>
-            )}
-          </Section>
-          {cards.length ? (
-            <div className={'cards density-' + data.settings.density}>
-              {cards.slice(0, limit).map((card) => (
-                <CardTile key={card.id} card={card} />
-              ))}
-            </div>
-          ) : (
-            <Empty text="這個系列還沒有小卡">
-              <button
-                className="btn primary"
-                onClick={() =>
-                  show(
-                    <CardForm
-                      seriesId={series.id}
-                      batchId={batches.length === 1 ? batches[0].id : undefined}
-                    />,
-                  )
-                }
-              >
-                <Plus />
-                新增系列小卡
-              </button>
-            </Empty>
-          )}
-          {cards.length > limit && (
-            <button className="btn more-series" onClick={() => more(limit + 60)}>
-              顯示更多小卡
+      <section>
+        <Section icon={<Album />} title={'系列小卡（' + cards.length + '）'}>
+          {cards.length > 0 && (
+            <button className="link" onClick={() => go('cards', { series: series.id })}>
+              在圖鑑中查看
+              <ChevronRight />
             </button>
           )}
-        </section>
-      )}
+        </Section>
+        {cards.length ? (
+          <div className={'cards density-' + data.settings.density}>
+            {cards.slice(0, limit).map((card) => (
+              <CardTile key={card.id} card={card} />
+            ))}
+          </div>
+        ) : (
+          <Empty text="這個系列還沒有小卡">
+            <button className="btn primary" onClick={() => show(<CardForm seriesId={series.id} />)}>
+              <Plus />
+              新增系列小卡
+            </button>
+          </Empty>
+        )}
+        {cards.length > limit && (
+          <button className="btn more-series" onClick={() => more(limit + 60)}>
+            顯示更多小卡
+          </button>
+        )}
+      </section>
     </div>
   )
 }
@@ -458,8 +444,8 @@ export function Browse({ page }: { page: 'groups' | 'series' | 'manage' }) {
     list.sort((a, b) => ranking.get(b.id)! - ranking.get(a.id)!)
   }
   const map = seriesMap(data.cards, (c) => {
-    const b = idx.get(c.batch)!
-    return kind === 'batch' ? b.id : kind === 'member' ? '' : b[kind]
+    const b = idx.links(c)
+    return kind === 'batch' ? c.batch : kind === 'member' ? '' : b[kind]
   })
   const getCards = (id: string) =>
     kind === 'member' ? data.cards.filter((c) => c.members.includes(id)) : map.get(id) || []
@@ -471,14 +457,32 @@ export function Browse({ page }: { page: 'groups' | 'series' | 'manage' }) {
     })
   }
   const add = () => show(<EntityForm kind={kind} group={allowGroup ? group : ''} />)
+  function switchKind(k: Kind) {
+    setKind(k)
+    set('')
+    filter('')
+    order('自訂順序')
+    more(60)
+  }
   return (
     <div className="stack page">
       <div className="section wrap">
         <h1>{managed ? '資料管理' : page === 'series' ? '系列圖鑑' : '團體與成員'}</h1>
-        <button className="btn soft" onClick={add}>
-          <Plus />
-          新增{kinds[kind]}
-        </button>
+        <div className="row wrap tight">
+          {managed && kind !== 'type' && (
+            <button
+              className="btn"
+              onClick={() => show(<EntityForm kind="type" after={() => switchKind('type')} />)}
+            >
+              <Plus />
+              新增卡類
+            </button>
+          )}
+          <button className="btn soft" onClick={add}>
+            <Plus />
+            新增{kinds[kind]}
+          </button>
+        </div>
       </div>
       {managed && <Backup />}
       {page !== 'series' && (
@@ -486,17 +490,7 @@ export function Browse({ page }: { page: 'groups' | 'series' | 'manage' }) {
           {(['group', 'member', 'series', 'channel', 'type', 'batch'] as Kind[])
             .slice(0, managed ? 6 : 2)
             .map((k) => (
-              <button
-                className={kind === k ? 'chosen' : ''}
-                key={k}
-                onClick={() => {
-                  setKind(k)
-                  set('')
-                  filter('')
-                  order('自訂順序')
-                  more(60)
-                }}
-              >
+              <button className={kind === k ? 'chosen' : ''} key={k} onClick={() => switchKind(k)}>
                 {kinds[k]}
               </button>
             ))}
@@ -525,10 +519,12 @@ export function Browse({ page }: { page: 'groups' | 'series' | 'manage' }) {
       </div>
       {!list.length && (
         <Empty text={'沒有符合的' + kinds[kind]}>
-          <button className="btn soft" onClick={add}>
-            <Plus />
-            新增{kinds[kind]}
-          </button>
+          {kind !== 'type' && (
+            <button className="btn soft" onClick={add}>
+              <Plus />
+              新增{kinds[kind]}
+            </button>
+          )}
         </Empty>
       )}
       {page === 'series' ? (

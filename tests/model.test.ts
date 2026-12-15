@@ -5,6 +5,7 @@ import { cleanLegacyLibrary } from '../src/migration'
 import {
   cardError,
   defaults,
+  emptyEntity,
   impact,
   makeIndex,
   matches,
@@ -15,6 +16,47 @@ import {
   stats,
 } from '../src/model'
 import { frame, fresh } from '../src/crop'
+
+test('cards can reference a series and type without a batch or channel', () => {
+  const lib = fixture()
+  const idx = makeIndex(lib.entities)
+  const batch = idx.get(lib.cards[0].batch)!
+  const { series, type, group } = batch
+  const direct = { ...lib.cards[0], batch: '', series, type }
+  assert.equal(cardError(direct, idx), '')
+  assert.equal(cardError({ ...direct, series: '' }, idx), '請選擇系列')
+  assert.equal(cardError({ ...direct, type: '' }, idx), '請選擇卡類')
+  assert.match(cardError({ ...direct, members: lib.cards[2].members }, idx), /成員與團體不符/)
+  assert.equal(idx.title(direct), 'Series A 測試卡類')
+  assert.ok(idx.search(direct).includes(normalize('Group A')))
+  assert.ok(!idx.search(direct).includes(normalize('Store A')))
+  assert.ok(matches(idx, direct, { batch: '-', series, type, group, category: '專輯' }, '未收藏'))
+  assert.ok(!matches(idx, direct, { channel: batch.channel }, '未收藏'))
+  assert.ok(!matches(idx, direct, { batch: batch.id }, '未收藏'))
+  assert.deepEqual(defaults(direct, batch, idx), lib.cards[0])
+})
+
+test('reassigning a series or type updates direct cards without creating batches', () => {
+  const lib = fixture()
+  const idx = makeIndex(lib.entities)
+  const { group, series, type } = idx.get(lib.cards[0].batch)!
+  const newType = { ...emptyEntity('type'), name: '新卡類' }
+  const newSeries = { ...emptyEntity('series'), name: '新系列', group, category: '演唱會' }
+  lib.entities = [...lib.entities.filter((e) => e.kind !== 'batch'), newSeries, newType]
+  lib.cards = [{ ...lib.cards[0], batch: '', series, type }]
+  for (const id of [group, series, type, lib.cards[0].members[0]]) {
+    const stats = impact(lib, idx.get(id)!)
+    assert.equal(stats.cards, 1)
+    assert.equal(stats.batches, 0)
+    assert.equal(stats.used, true)
+  }
+  const changed = replaceEntity(lib, idx.get(series)!, newSeries.id)
+  const result = replaceEntity(changed, idx.get(type)!, newType.id)
+  const nextIndex = makeIndex(result.entities)
+  assert.equal(nextIndex.title(result.cards[0]), '新系列 新卡類')
+  assert.equal(nextIndex.list('batch').length, 0)
+  assert.equal(result.cards[0].batch, '')
+})
 
 test('search and filter 20,000 card records without dropping duplicate versions', (t) => {
   const lib = fixture(),

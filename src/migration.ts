@@ -21,7 +21,11 @@ export function cleanLegacyLibrary(lib: Library): Library {
   const byId = new Map(lib.entities.map((e) => [e.id, e]))
   const keep = new Set(lib.entities.filter((e) => !bundledEntity(e.id)).map((e) => e.id))
   for (const card of cards) {
-    keep.add(card.batch)
+    if (card.batch) keep.add(card.batch)
+    else {
+      if (card.series) keep.add(card.series)
+      if (card.type) keep.add(card.type)
+    }
     for (const member of card.members) keep.add(member)
   }
   // Follow every link used by personal data, including batch → series → group.

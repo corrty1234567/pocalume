@@ -105,7 +105,10 @@ export function FilterFields({
         <EntityPick
           kind="batch"
           value={f.batch || ''}
-          filter={(b) => matchesBatch(idx, b, f)}
+          options={[
+            ...entityOptions(idx, 'batch', (b) => matchesBatch(idx, b, f)),
+            { id: '-', name: '無批次' },
+          ]}
           onChange={(batch) => patch({ batch })}
           clear
           placeholder="全部批次"
@@ -118,12 +121,12 @@ function BatchPick({
   value,
   change,
   seriesId,
-  optional = false,
+  bulk = false,
 }: {
   value: string
   change: (id: string, created?: Entity) => void
   seriesId?: string
-  optional?: boolean
+  bulk?: boolean
 }) {
   const { idx, show } = useApp()
   const [f, set] = useState<Filters>(() =>
@@ -132,25 +135,27 @@ function BatchPick({
   const b = idx.get(value)
   return (
     <div className="stack snug">
-      <details className="filters">
-        <summary>
-          <ChevronDown />
-          篩選批次
-        </summary>
-        <FilterFields short f={f} change={set} />
-      </details>
       <EntityPick
         kind="batch"
         value={value}
-        required={!optional}
-        clear={optional}
-        placeholder={optional ? '保留原批次' : '選擇批次'}
+        clear
+        hint="選填"
+        placeholder={bulk ? '保留原批次' : '不指定批次'}
         filter={(b) => b.id === value || matchesBatch(idx, b, f)}
         onChange={(id) => change(id)}
         add={() =>
           show(<EntityForm kind="batch" group={f.group} series={f.series} after={(e) => change(e.id, e)} />)
         }
       />
+      {idx.list('batch').length > 0 && (
+        <details className="filters">
+          <summary>
+            <ChevronDown />
+            篩選批次
+          </summary>
+          <FilterFields short f={f} change={set} />
+        </details>
+      )}
       {b && (
         <small>
           {[idx.name(b.group), idx.name(b.series), idx.name(b.channel) || '無通路', idx.name(b.type)].join(
@@ -161,10 +166,48 @@ function BatchPick({
     </div>
   )
 }
-function Members({ batch, c, change }: { batch: Entity; c: Card; change: (p: Partial<Card>) => void }) {
+type DirectSelection = { series: string; type: string }
+function DirectFields({
+  series,
+  type,
+  change,
+}: DirectSelection & { change: (v: DirectSelection, group: string) => void }) {
+  const { idx, show } = useApp()
+  const group = idx.get(series)?.group || ''
+  function selectSeries(id: string, newGroup = idx.get(id)?.group || '') {
+    change({ series: id, type }, newGroup)
+  }
+  const selectType = (id: string) => change({ series, type: id }, group)
+  return (
+    <>
+      <EntityPick
+        kind="series"
+        required
+        value={series}
+        onChange={selectSeries}
+        options={idx.list('series').map((s) => ({
+          id: s.id,
+          name: idx.name(s.group) + '｜' + s.name,
+          keywords: [idx.terms(idx.get(s.group)), idx.terms(s), s.category].join(' '),
+        }))}
+        add={() =>
+          show(<EntityForm kind="series" group={group} after={(s) => selectSeries(s.id, s.group)} />)
+        }
+      />
+      <EntityPick
+        kind="type"
+        required
+        value={type}
+        onChange={selectType}
+        add={() => show(<EntityForm kind="type" after={(e) => selectType(e.id)} />)}
+      />
+    </>
+  )
+}
+function Members({ group, c, change }: { group: string; c: Card; change: (p: Partial<Card>) => void }) {
   const { idx, show } = useApp()
   const [q, set] = useState('')
-  const people = idx.list('member').filter((e) => e.group === batch.group)
+  const people = idx.list('member').filter((e) => e.group === group)
   function select(id: string) {
     change({
       all: false,
@@ -183,7 +226,7 @@ function Members({ batch, c, change }: { batch: Entity; c: Card; change: (p: Par
             show(
               <EntityForm
                 kind="member"
-                group={batch.group}
+                group={group}
                 after={(e) => {
                   set('')
                   select(e.id)
@@ -328,17 +371,23 @@ export function CardForm({
   copy = false,
   batchId = '',
   seriesId,
+  typeId,
 }: {
   initial?: Card
   copy?: boolean
   batchId?: string
   seriesId?: string
+  typeId?: string
 }) {
   const { data, idx, save, show, close } = useApp()
   const edit = initial && !copy
   function start(): Draft {
     const card = emptyCard()
-    const c = edit ? initial : initial ? { ...initial, id: card.id, created: card.created } : card
+    const c = edit
+      ? initial
+      : initial
+        ? { ...initial, id: card.id, created: card.created }
+        : { ...card, series: seriesId, type: typeId }
     return {
       c: idx.get(batchId) ? prepared(c, idx.get(batchId)!, idx) : c,
       r: edit ? data.records[c.id] || emptyRecord() : emptyRecord(),
@@ -348,21 +397,28 @@ export function CardForm({
   const [at, select] = useState(0)
   const [error, fail] = useState('')
   const [busy, wait] = useState(false)
-  const { c, r } = drafts[at],
-    b = idx.get(c.batch)
+  const { c, r } = drafts[at]
+  const links = idx.links(c)
   const update = (p: Partial<Card>, record?: Collection) => {
     set((old) => old.map((d, i) => (i === at ? { c: { ...d.c, ...p }, r: record || d.r } : d)))
     fail('')
   }
-  function choose(id: string, created?: Entity) {
-    const batch = created || idx.get(id)!
+  function classify(selection: Pick<Card, 'batch' | 'series' | 'type'>, group: string) {
     set((old) =>
       old.map((d) => ({
         ...d,
-        c: { ...d.c, batch: id, members: d.c.members.filter((m) => idx.get(m)?.group === batch.group) },
+        c: { ...d.c, ...selection, members: d.c.members.filter((m) => idx.get(m)?.group === group) },
       })),
     )
     fail('')
+  }
+  function choose(id: string, created?: Entity) {
+    if (!id) {
+      classify({ batch: '', series: links.series, type: links.type }, links.group)
+      return
+    }
+    const batch = created || idx.get(id)!
+    classify({ batch: id, series: undefined, type: undefined }, batch.group)
   }
   async function upload(files: File[]) {
     if (!files.length) return
@@ -370,7 +426,10 @@ export function CardForm({
     try {
       const additions: Draft[] = []
       for (const f of files)
-        additions.push({ c: { ...emptyCard(), batch: c.batch, front: await autoCrop(f) }, r: emptyRecord() })
+        additions.push({
+          c: { ...emptyCard(), batch: c.batch, series: c.series, type: c.type, front: await autoCrop(f) },
+          r: emptyRecord(),
+        })
       const next = [...drafts]
       if (!c.front) next[at] = { ...drafts[at], c: { ...c, front: additions.shift()!.c.front } }
       else select(next.length)
@@ -407,7 +466,7 @@ export function CardForm({
     for (const [i, d] of drafts.entries()) {
       const names = [...new Set(d.c.names.map((n) => n.trim()).filter(Boolean))]
       const card = {
-        ...(b ? defaults(d.c, b, idx) : d.c),
+        ...defaults(d.c, idx.get(d.c.batch), idx),
         names,
         main: names.includes(d.c.main.trim()) ? d.c.main.trim() : names[0] || '',
         order: edit ? d.c.order : first + i,
@@ -433,17 +492,17 @@ export function CardForm({
     if (duplicate || losing)
       show(
         <Confirm
-          title={duplicate ? '可能有重複小卡' : '確認更換批次'}
+          title={duplicate ? '可能有重複小卡' : '確認更換卡類'}
           ok="仍要儲存"
           action={() => commit(cards)}
         >
-          {duplicate ? '已有相同批次、成員及名稱的小卡。不同版本可以繼續儲存。' : ''}
+          {duplicate ? '已有相同分類、成員及名稱的小卡。不同版本可以繼續儲存。' : ''}
           {losing ? '原卡類的專屬欄位資料將被移除。' : ''}
         </Confirm>,
       )
     else void commit(cards)
   }
-  const preview = b ? defaults(c, b, idx) : c
+  const preview = defaults(c, idx.get(c.batch), idx)
   return (
     <Modal
       wide
@@ -462,13 +521,13 @@ export function CardForm({
           {!edit && (
             <label className="btn soft">
               <Images />
-              批次上傳正面
+              上傳正面圖片（可多選）
               <input
                 hidden
                 multiple
                 type="file"
                 accept="image/*"
-                aria-label="批次上傳正面"
+                aria-label="上傳正面圖片（可多選）"
                 disabled={busy}
                 onChange={(e) => {
                   void upload(Array.from(e.target.files || []))
@@ -509,17 +568,30 @@ export function CardForm({
                   </button>
                 ))}
               </div>
-              <small>共用同一批次。點選縮圖切換小卡，分別設定成員和卡名。</small>
+              <small>共用{c.batch ? '同一批次' : '系列與卡類'}。點選縮圖切換小卡，分別設定成員和卡名。</small>
             </>
           )}
           <div className="preview">
-            卡名預覽<b>{idx.title(preview) || '選擇批次後自動產生'}</b>
+            卡名預覽<b>{idx.title(preview) || '選擇系列和卡類或批次後自動產生'}</b>
           </div>
         </div>
-        <div className="stack" key={c.id}>
-          <BatchPick value={c.batch} change={choose} seriesId={seriesId} />
-          {b && <Members batch={b} c={c} change={update} />}
-          {idx.fields(b).map((f) => (
+        <div className="stack card-inputs" key={c.id}>
+          <div className="stack card-classification">
+            <BatchPick value={c.batch} change={choose} seriesId={seriesId} />
+            {c.batch ? (
+              <button className="link" onClick={() => choose('')}>
+                移除批次，保留系列和卡類
+              </button>
+            ) : (
+              <DirectFields
+                series={links.series}
+                type={links.type}
+                change={(v, group) => classify({ batch: '', ...v }, group)}
+              />
+            )}
+          </div>
+          {links.group && <Members group={links.group} c={c} change={update} />}
+          {idx.fields(links).map((f) => (
             <CustomValue
               key={f.id}
               field={f}
@@ -550,7 +622,18 @@ export function BulkForm({ cards, after }: { cards: Card[]; after: () => void })
   const [changeMembers, enable] = useState(false)
   const [c, update] = useState(emptyCard)
   const [error, fail] = useState('')
-  const b = idx.get(target || (cards.every((x) => x.batch === cards[0].batch) ? cards[0].batch : ''))
+  const [direct, setDirect] = useState<DirectSelection>()
+  const original = idx.links(cards[0])
+  const common = cards.every((x) => {
+    const source = idx.links(x)
+    return source.series === original.series && source.type === original.type
+  })
+  const b = direct ? idx.links({ ...c, ...direct }) : target ? idx.get(target) : common ? original : undefined
+  function resetEdits() {
+    update(emptyCard())
+    enable(false)
+    fail('')
+  }
   function submit() {
     const ids = new Set(cards.map((x) => x.id))
     const records = { ...data.records }
@@ -562,7 +645,8 @@ export function BulkForm({ cards, after }: { cards: Card[]; after: () => void })
         card.members = c.members
         card.all = c.all
       }
-      return b ? defaults(card, b, idx) : card
+      if (direct) return defaults({ ...card, batch: '', ...direct }, undefined, idx)
+      return target ? defaults(card, idx.get(target), idx) : card
     })
     const changed = next.filter((x) => ids.has(x.id))
     const error = changed.map((x) => cardError(x, idx)).find(Boolean)
@@ -585,7 +669,8 @@ export function BulkForm({ cards, after }: { cards: Card[]; after: () => void })
           }
         }}
       >
-        將更新 {cards.length} 張小卡。{target ? '移至不同卡類時會移除舊卡類的專屬欄位。' : ''}
+        將更新 {cards.length} 張小卡。{direct ? '選取的小卡將不再指定批次。' : ''}
+        {target || direct ? '更換卡類時會移除舊卡類的專屬欄位。' : ''}
         {dup ? '修改後可能出現重複小卡。' : ''}
       </Confirm>,
     )
@@ -593,22 +678,42 @@ export function BulkForm({ cards, after }: { cards: Card[]; after: () => void })
   return (
     <Modal title={'批次修改 · ' + cards.length + ' 張'} onOk={submit} error={error}>
       <div className="stack">
-        <small>選擇批次可移動小卡，未變更的項目保留原值。</small>
-        <BatchPick
-          optional
-          value={target}
-          change={(id) => {
-            set(id)
-            update(emptyCard())
-            enable(false)
+        <Toggle
+          value={!!direct}
+          onChange={(on) => {
+            set('')
+            setDirect(
+              on ? { series: common ? original.series : '', type: common ? original.type : '' } : undefined,
+            )
+            resetEdits()
           }}
-        />
-        {b && (
+        >
+          不指定批次，改用系列和卡類
+        </Toggle>
+        {direct ? (
+          <DirectFields
+            {...direct}
+            change={(v) => {
+              setDirect(v)
+              resetEdits()
+            }}
+          />
+        ) : (
+          <BatchPick
+            bulk
+            value={target}
+            change={(id) => {
+              set(id)
+              resetEdits()
+            }}
+          />
+        )}
+        {b?.group && (
           <>
             <Toggle value={changeMembers} onChange={enable}>
               重新指定成員
             </Toggle>
-            {changeMembers && <Members batch={b} c={c} change={(p) => update({ ...c, ...p })} />}
+            {changeMembers && <Members group={b.group} c={c} change={(p) => update({ ...c, ...p })} />}
             {idx.fields(b).map((f) => (
               <CustomValue
                 key={f.id}

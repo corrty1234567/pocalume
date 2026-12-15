@@ -1422,6 +1422,16 @@ progress::-moz-progress-bar {
   .card-form .photo-column {
     position: static;
   }
+  .card-form .card-inputs {
+    display: contents;
+  }
+  .card-form .card-classification {
+    order: -1;
+    gap: 14px;
+  }
+  .card-classification .link {
+    min-height: 26px;
+  }
   .portrait .upload,
   .portrait .with-img {
     max-width: 138px;

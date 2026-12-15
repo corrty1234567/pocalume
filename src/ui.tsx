@@ -328,6 +328,7 @@ type PickProps = {
   placeholder?: string
   required?: boolean
   add?: () => void
+  hint?: string
   compact?: boolean
   clear?: boolean
 }
@@ -386,10 +387,19 @@ export function Pick(props: PickProps) {
   return (
     <div className={'field ' + (compact ? 'compact' : '')}>
       {!compact && (
-        <span>
-          {label}
-          {required && <em> *</em>}
-        </span>
+        <div className="row between">
+          <span>
+            {label}
+            {required && <em> *</em>}
+            {props.hint && <small>（{props.hint}）</small>}
+          </span>
+          {add && (
+            <button type="button" className="link" onClick={add}>
+              <Plus />
+              新增{label}
+            </button>
+          )}
+        </div>
       )}
       <div className="row tight">
         <button
@@ -401,11 +411,6 @@ export function Pick(props: PickProps) {
           <span>{name || placeholder || '選擇' + label}</span>
           <ChevronDown size={16} />
         </button>
-        {add && (
-          <IconBtn title={'新增' + label} className="bordered" onClick={add}>
-            <Plus />
-          </IconBtn>
-        )}
       </div>
     </div>
   )

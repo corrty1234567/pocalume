@@ -59,6 +59,9 @@ export type Entity = {
 export type Card = {
   id: string
   batch: string
+  // Only unbatched cards store these references. A series always determines its group.
+  series?: string
+  type?: string
   front?: Photo
   needsFront?: boolean
   back?: Photo
@@ -156,6 +159,7 @@ export function display(value: string | undefined) {
   return value?.replace(/\n/g, '、') || ''
 }
 const join = (...a: (string | undefined)[]) => a.map(part).filter(Boolean).join(' ').replace(/\s+/g, ' ')
+type Classification = Pick<Entity, 'group' | 'series' | 'type' | 'channel'>
 export function makeIndex(entities: Entity[]) {
   const map = new Map(entities.map((e) => [e.id, e]))
   const get = (id?: string) => (id ? map.get(id) : undefined)
@@ -169,15 +173,22 @@ export function makeIndex(entities: Entity[]) {
     return b ? join(name(b.series), part(channel(b)) + part(b.name), name(b.type)) : ''
   }
   const label = (e: Entity) => (e.kind === 'batch' ? name(e.group) + '｜' + batchName(e) : e.name)
-  const fields = (b?: Entity) => get(b?.type)?.fields || []
-  const title = (c: Card, b = get(c.batch)) =>
-    join(
-      batchName(b),
-      ...fields(b)
+  function links(c: Card): Classification {
+    const b = get(c.batch)
+    if (b?.kind === 'batch') return b
+    return { group: get(c.series)?.group || '', series: c.series || '', type: c.type || '', channel: '' }
+  }
+  const fields = (source?: Pick<Entity, 'type'>) => get(source?.type)?.fields || []
+  function title(c: Card) {
+    const source = links(c)
+    return join(
+      c.batch ? batchName(get(c.batch)) : join(name(source.series), name(source.type)),
+      ...fields(source)
         .filter((f) => f.inTitle)
         .map((f) => display(c.values[f.id])),
       c.main || c.names[0],
     )
+  }
   function people(c: Card) {
     return c.all ? '全團' : c.members.map(name).join('、')
   }
@@ -185,26 +196,45 @@ export function makeIndex(entities: Entity[]) {
   const batchTerms = (b: Entity) =>
     [b, b.group, b.series, b.type, b.channel].map((x) => terms(typeof x === 'string' ? get(x) : x)).join(' ')
   function search(c: Card) {
-    const b = get(c.batch)!
+    const b = get(c.batch)
+    const source = links(c)
     return normalize(
       [
         title(c),
         ...c.names,
-        batchTerms(b),
+        b
+          ? batchTerms(b)
+          : ['無批次', terms(get(source.group)), terms(get(source.series)), terms(get(source.type))].join(
+              ' ',
+            ),
         people(c),
         ...c.members.map((m) => terms(get(m))),
-        ...fields(b).flatMap((f) => [f.name, c.values[f.id]]),
+        ...fields(source).flatMap((f) => [f.name, c.values[f.id]]),
         c.notes,
       ].join(' '),
     )
   }
-  return { get, name, list, channel, batchName, label, fields, title, people, terms, batchTerms, search }
+  return {
+    get,
+    name,
+    list,
+    links,
+    channel,
+    batchName,
+    label,
+    fields,
+    title,
+    people,
+    terms,
+    batchTerms,
+    search,
+  }
 }
 export type Index = ReturnType<typeof makeIndex>
 export type Filters = Partial<
   Record<'group' | 'member' | 'series' | 'channel' | 'type' | 'batch' | 'category' | 'status', string>
 >
-export function matchesBatch(idx: Index, b: Entity, f: Filters) {
+export function matchesBatch(idx: Index, b: Classification, f: Filters) {
   return (
     (!f.group || b.group === f.group) &&
     (!f.series || b.series === f.series) &&
@@ -216,9 +246,9 @@ export function matchesBatch(idx: Index, b: Entity, f: Filters) {
 export function matches(idx: Index, c: Card, f: Filters, status: Status) {
   return (
     (!f.status || status === f.status) &&
-    (!f.batch || c.batch === f.batch) &&
+    (!f.batch || (c.batch || '-') === f.batch) &&
     (!f.member || c.members.includes(f.member)) &&
-    matchesBatch(idx, idx.get(c.batch)!, f)
+    matchesBatch(idx, idx.links(c), f)
   )
 }
 export function stats(cards: Card[], records: Library['records']) {
@@ -253,11 +283,12 @@ export function sameBatch(a: Entity, b: Entity) {
   )
 }
 export function signature(c: Card, idx: Index) {
+  const source = idx.links(c)
   return JSON.stringify([
-    c.batch,
+    c.batch || [source.series, source.type],
     c.all ? 'all' : [...c.members].sort(),
     normalize(idx.title(c)),
-    idx.fields(idx.get(c.batch)).map((f) => c.values[f.id] || ''),
+    idx.fields(source).map((f) => c.values[f.id] || ''),
   ])
 }
 export function fieldError(f: Field, v = '') {
@@ -272,8 +303,10 @@ export function fieldError(f: Field, v = '') {
   return ''
 }
 export function cardError(c: Card, idx: Index, allowMissingFront = false) {
-  const b = idx.get(c.batch)
-  if (b?.kind !== 'batch') return '請選擇批次'
+  if (c.batch && idx.get(c.batch)?.kind !== 'batch') return '找不到所選批次，請重新選擇'
+  const b = idx.links(c)
+  if (idx.get(b.series)?.kind !== 'series') return '請選擇系列'
+  if (idx.get(b.type)?.kind !== 'type') return '請選擇卡類'
   if (!c.front?.key && !allowMissingFront) return '請上傳正面圖片'
   if (!c.all && !c.members.length) return '請選擇成員或全團'
   if (c.members.some((id) => idx.get(id)?.kind !== 'member' || idx.get(id)?.group !== b.group))
@@ -284,12 +317,17 @@ export function cardError(c: Card, idx: Index, allowMissingFront = false) {
   }
   return ''
 }
-export function defaults(c: Card, b: Entity, idx: Index): Card {
-  return {
-    ...c,
-    batch: b.id,
-    values: Object.fromEntries(idx.fields(b).map((f) => [f.id, c.values[f.id] ?? f.initial])),
+export function defaults(c: Card, b: Entity | undefined, idx: Index): Card {
+  const next = { ...c }
+  if (b) {
+    next.batch = b.id
+    delete next.series
+    delete next.type
   }
+  next.values = Object.fromEntries(
+    idx.fields(idx.links(next)).map((f) => [f.id, c.values[f.id] ?? f.initial]),
+  )
+  return next
 }
 export function entityError(e: Entity, idx: Index) {
   if (!e.name.trim()) return '請填寫名稱'
@@ -318,10 +356,14 @@ export function reconcile(lib: Library): Library {
   }
   const cards = lib.cards.map((c) => {
     const b = idx.get(c.batch)
-    const next = b ? defaults(c, b, idx) : c
+    const next = defaults(c, b, idx)
     const error = cardError(next, idx, next.needsFront === true)
     if (error) throw Error('相關小卡無法更新。' + error + '。請先編輯小卡或設定有效的欄位預設值。')
-    return JSON.stringify(next.values) === JSON.stringify(c.values) ? c : next
+    return next.series === c.series &&
+      next.type === c.type &&
+      JSON.stringify(next.values) === JSON.stringify(c.values)
+      ? c
+      : next
   })
   return { ...lib, cards }
 }
@@ -329,8 +371,17 @@ export function impact(lib: Library, e: Entity) {
   const deps = lib.entities.filter((x) => [x.group, x.type, x.channel, x.series].includes(e.id))
   const batches = new Set(deps.filter((x) => x.kind === 'batch').map((x) => x.id))
   if (e.kind === 'batch') batches.add(e.id)
-  const cards = lib.cards.filter((c) => batches.has(c.batch) || c.members.includes(e.id))
-  cards.forEach((c) => batches.add(c.batch))
+  const idx = makeIndex(lib.entities)
+  const cards = lib.cards.filter((c) => {
+    if (c.batch && batches.has(c.batch)) return true
+    if (c.members.includes(e.id)) return true
+    if (c.batch) return false
+    const { series, type, group } = idx.links(c)
+    return [series, type, group].includes(e.id)
+  })
+  cards.forEach((c) => {
+    if (c.batch) batches.add(c.batch)
+  })
   return { deps, batches: batches.size, cards: cards.length, used: !!(deps.length || cards.length) }
 }
 export function replaceEntity(lib: Library, e: Entity, to: string): Library {
@@ -347,6 +398,7 @@ export function replaceEntity(lib: Library, e: Entity, to: string): Library {
   const cards = lib.cards.map((c) => ({
     ...c,
     batch: ref(c.batch),
+    ...(!c.batch ? { series: ref(c.series || ''), type: ref(c.type || '') } : {}),
     members: [...new Set(c.members.map(ref))],
   }))
   const pins = [...new Set(lib.settings.pins.map(ref).filter(Boolean))]

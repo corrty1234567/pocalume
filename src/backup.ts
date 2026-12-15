@@ -41,6 +41,8 @@ export function validate(data: Library) {
     if (
       !validKey(c.id) ||
       ids.has(c.id) ||
+      typeof c.batch !== 'string' ||
+      (!c.batch && (!c.series || !c.type || !validKey(c.series) || !validKey(c.type))) ||
       !validStrings(c.members) ||
       !validStrings(c.names) ||
       !validStrings([c.notes, c.main, ...Object.values(c.values)]) ||

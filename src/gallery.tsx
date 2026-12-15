@@ -84,7 +84,7 @@ export function CardTile({
   order?: { i: number; total: number; onMove: (by: number) => void }
 }) {
   const { idx, data, show } = useApp()
-  const b = idx.get(c.batch)!
+  const b = idx.links(c)
   const title = idx.title(c)
   const status = data.records[c.id]?.status || '未收藏'
   const open = select || (() => show(<CardDetail id={c.id} />))
@@ -135,7 +135,8 @@ function CardDetail({ id }: { id: string }) {
   const [back, flip] = useState(false)
   const c = data.cards.find((x) => x.id === id)
   if (!c) return null
-  const b = idx.get(c.batch)!
+  const b = idx.links(c)
+  const batch = idx.get(c.batch)
   const r = data.records[id] || emptyRecord()
   const photo = back && c.back ? c.back : c.front
   const fields = [
@@ -235,12 +236,14 @@ function CardDetail({ id }: { id: string }) {
                 </div>
               ))}
           </dl>
-          <button className="batch-link" onClick={() => go('cards', { batch: c.batch })}>
-            <span>
-              同批次小卡<b>{idx.label(b)}</b>
-            </span>
-            <ChevronRight />
-          </button>
+          {batch && (
+            <button className="batch-link" onClick={() => go('cards', { batch: c.batch })}>
+              <span>
+                同批次小卡<b>{idx.label(batch)}</b>
+              </span>
+              <ChevronRight />
+            </button>
+          )}
         </div>
       </div>
     </Modal>
@@ -275,8 +278,8 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
   const filtered = useMemo(() => {
     const out = base.filter((c) => !scope || (data.records[c.id]?.status || '未收藏') === scope)
     return out.sort((x, y) => {
-      const a = idx.get(x.batch)!,
-        b = idx.get(y.batch)!
+      const a = idx.links(x),
+        b = idx.links(y)
       switch (sort) {
         case '最早新增':
           return x.created - y.created
@@ -289,7 +292,10 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
         case '系列':
           return compare(idx.name(a.series), idx.name(b.series))
         case '批次':
-          return byOrder(a, b)
+          return (
+            (idx.get(x.batch)?.order ?? Number.MAX_SAFE_INTEGER) -
+            (idx.get(y.batch)?.order ?? Number.MAX_SAFE_INTEGER)
+          )
         case '自訂順序':
           return byOrder(x, y)
         default:
@@ -387,7 +393,7 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
           )}
           {chips.map(([k, v]) => (
             <button key={k} className="pill active" onClick={() => change({ ...f, [k]: '' })}>
-              {k in kinds ? (idx.get(v) ? idx.label(idx.get(v)!) : '無通路') : v}
+              {k in kinds ? (idx.get(v) ? idx.label(idx.get(v)!) : k === 'batch' ? '無批次' : '無通路') : v}
               <X />
             </button>
           ))}
@@ -452,7 +458,10 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
         </div>
       ) : (
         <Empty text="這裡還沒有符合條件的小卡">
-          <button className="btn soft" onClick={() => show(<CardForm batchId={f.batch} />)}>
+          <button
+            className="btn soft"
+            onClick={() => show(<CardForm batchId={f.batch} seriesId={f.series} typeId={f.type} />)}
+          >
             <Plus />
             新增小卡
           </button>
