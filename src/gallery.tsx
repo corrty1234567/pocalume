@@ -84,7 +84,6 @@ export function CardTile({
   order?: { i: number; total: number; onMove: (by: number) => void }
 }) {
   const { idx, data, show } = useApp()
-  const b = idx.links(c)
   const title = idx.title(c)
   const status = data.records[c.id]?.status || '未收藏'
   const open = select || (() => show(<CardDetail id={c.id} />))
@@ -118,11 +117,8 @@ export function CardTile({
       </div>
       {!data.settings.pure && (
         <button className="caption" onClick={open} title={title}>
-          <div>
-            <strong>{name}</strong>
-            <span>{idx.name(b.group)}</span>
-          </div>
-          <small>{title}</small>
+          <strong>{title}</strong>
+          <small>{name}</small>
         </button>
       )}
       {order && <Arrows {...order} />}

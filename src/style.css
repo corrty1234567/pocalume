@@ -745,9 +745,12 @@ section > .section {
   position: relative;
   aspect-ratio: 11/17;
   width: 100%;
+}
+.lightbox {
   border-radius: 15px;
 }
 .face {
+  border-radius: 12px;
   box-shadow: 0 3px 9px #2b224410;
   transition:
     box-shadow 0.22s,
@@ -836,13 +839,6 @@ section > .section {
   width: 100%;
   padding: 0 1px;
 }
-.caption > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.caption strong,
-.caption span,
 .caption small,
 .series-tile h3,
 .series-tile small {
@@ -852,20 +848,19 @@ section > .section {
   white-space: nowrap;
 }
 .caption strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   font-size: 16px;
-  line-height: 1.3;
+  line-height: 1.4;
   font-weight: 800;
-  flex-shrink: 0.6;
-}
-.caption span {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1.25;
 }
 .caption small {
-  font-size: 13px;
-  margin-top: 4px;
+  margin-top: 3px;
+  font-weight: 600;
 }
 .series-grid {
   display: grid;
@@ -1069,20 +1064,14 @@ progress::-moz-progress-bar {
   .cards {
     gap: 21px 14px;
   }
-  .caption > div {
-    gap: 5px;
-  }
   .caption strong {
     font-size: 14px;
-  }
-  .caption span {
-    font-size: 11px;
   }
   .caption small {
     font-size: 12px;
   }
   .face {
-    border-radius: 12px;
+    border-radius: 10px;
   }
   .cards.density-2 {
     grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -1510,12 +1499,6 @@ progress::-moz-progress-bar {
   }
   .caption strong {
     font-size: 15px;
-  }
-  .caption span {
-    font-size: 12px;
-  }
-  .cards.density-2 .caption span {
-    display: none;
   }
   .counters {
     inset: auto 9px 9px;

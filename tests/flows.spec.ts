@@ -118,6 +118,39 @@ test('existing browsers automatically remove legacy cards, records, pins and unu
   await page.getByRole('link', { name: '團體與成員' }).click()
   await expect(page.locator('.entity-row')).toHaveCount(1)
 })
+test('gallery emphasizes the card title and keeps long names within the tile', async ({ page }) => {
+  const lib = fixture()
+  lib.cards[0].main = '限定版特典 LongTitleWithoutSpacesForNarrowCards'
+  lib.cards[0].names = [lib.cards[0].main]
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  const tile = page.locator('article').filter({ hasText: lib.cards[0].main })
+  const caption = tile.locator('.caption')
+  await expect(caption.locator('strong')).toHaveText('Series A sa2.0 測試卡類 ' + lib.cards[0].main)
+  await expect(caption.locator('small')).toHaveText('A1')
+  await expect(caption).not.toContainText('Group A')
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.evaluate(() => document.fonts.ready)
+    const sizes = await caption.evaluate((el) => {
+      const title = el.querySelector('strong')!
+      const member = el.querySelector('small')!
+      return {
+        title: parseFloat(getComputedStyle(title).fontSize),
+        member: parseFloat(getComputedStyle(member).fontSize),
+        lines: Math.round(title.clientHeight / parseFloat(getComputedStyle(title).lineHeight)),
+        overflow: el.scrollWidth - el.clientWidth,
+      }
+    })
+    expect(sizes.title).toBeGreaterThan(sizes.member)
+    expect(sizes.lines).toBe(2)
+    expect(sizes.overflow).toBe(0)
+    await page
+      .locator('.cards')
+      .screenshot({ path: 'test-results/cards-' + width + '.png', animations: 'disabled' })
+  }
+})
+
 test('mobile flip, filtering, live rename and reassignment', async ({ page }) => {
   const { click, top, option, input } = ui(page)
   await page.setViewportSize({ width: 390, height: 844 })
