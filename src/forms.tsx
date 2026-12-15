@@ -415,6 +415,7 @@ export function CardForm({
         fail((drafts.length > 1 ? '第 ' + (i + 1) + ' 張｜' : '') + error)
         return
       }
+      delete card.needsFront
       const sig = signature(card, idx)
       if (signatures.has(sig)) duplicate = true
       signatures.add(sig)

@@ -19,7 +19,7 @@ import {
   type Settings,
   type Photo,
 } from './model'
-import { demoURL, isDemo, media, type Media } from './storage'
+import { media, type Media } from './storage'
 
 export const pages = {
   home: '首頁',
@@ -272,7 +272,7 @@ export function Picture({
   const key = photo?.key
   const [img, setImg] = useState<{ key: string; url: string }>()
   useEffect(() => {
-    if (!key || isDemo(key)) return
+    if (!key) return
     let alive = true,
       url = ''
     media(key)
@@ -288,7 +288,7 @@ export function Picture({
       if (url) URL.revokeObjectURL(url)
     }
   }, [key, full])
-  const src = key && (isDemo(key) ? demoURL(key) : img?.key === key ? img.url : '')
+  const src = key && img?.key === key ? img.url : ''
   return src ? (
     <img src={src} alt={alt} draggable={false} className={className} loading={full ? 'eager' : 'lazy'} />
   ) : (
@@ -299,18 +299,7 @@ export function Picture({
 }
 export function GroupIcon({ group }: { group: Entity }) {
   if (group.image) return <Picture className="group-icon" photo={group.image} alt={group.name} />
-  const brand = group.id.startsWith('demo-') ? group.name : ''
-  return (
-    <span className="group-icon letter" data-brand={brand}>
-      {brand === 'aespa'
-        ? 'æ'
-        : brand === 'LE SSERAFIM'
-          ? '≋'
-          : brand === 'NewJeans'
-            ? 'NJ'
-            : group.name.slice(0, 3)}
-    </span>
-  )
+  return <span className="group-icon letter">{group.name.slice(0, 3)}</span>
 }
 export type Option = { id: string; name: string; keywords?: string }
 type PickProps = {

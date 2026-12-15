@@ -1,9 +1,9 @@
 import { openDB, type DBSchema } from 'idb'
-import { demo } from './demo'
-import { type Library, type Photo } from './model'
+import { blank, type Library, type Photo } from './model'
+import { cleanLegacyLibrary } from './migration'
 export type Media = { original: Blob; full: Blob; thumb: Blob }
 interface DB extends DBSchema {
-  state: { key: string; value: { version: number; lib: Library } }
+  state: { key: string; value: { version: number; schema?: number; lib: Library } }
   media: { key: string; value: Media }
 }
 const db = openDB<DB>('pocalume', 1, {
@@ -20,10 +20,6 @@ export function stage(key: string, m: Media) {
 export function discard() {
   pending.clear()
 }
-export const isDemo = (key: string) => /^(photo([1-9]|1[0-2])|cover(19|2[0-4])|reverse)$/.test(key)
-export function demoURL(key: string) {
-  return '/demo/' + key + (key === 'reverse' ? '.svg' : '.jpg')
-}
 export async function media(key: string) {
   const item = pending.get(key) || (await (await db).get('media', key))
   if (!item) throw Error('找不到圖片')
@@ -35,16 +31,19 @@ export function photos(lib: Library) {
     ...lib.cards.flatMap((c) => [c.front, c.back]),
     lib.settings.avatar,
   ]
-  return new Set(all.filter((p): p is Photo => !!p && !isDemo(p.key)).map((p) => p.key))
+  return new Set(all.filter((p): p is Photo => !!p).map((p) => p.key))
 }
 export async function loadLibrary() {
   const d = await db
   const entry = await d.get('state', 'main')
   if (entry) {
     version = entry.version
-    return entry.lib
+    if (entry.schema === 2) return entry.lib
+    const cleaned = cleanLegacyLibrary(entry.lib)
+    await saveLibrary(cleaned, entry.lib)
+    return cleaned
   }
-  const lib = demo()
+  const lib = blank()
   await saveLibrary(lib)
   return lib
 }
@@ -65,7 +64,7 @@ export async function saveLibrary(lib: Library, old?: Library, imported?: Map<st
     if (file) m.put(file, key)
   }
   for (const key of previous) if (!keys.has(key)) m.delete(key)
-  state.put({ version: version + 1, lib }, 'main')
+  state.put({ version: version + 1, schema: 2, lib }, 'main')
   await tx.done
   version++
   keys.forEach((k) => pending.delete(k))

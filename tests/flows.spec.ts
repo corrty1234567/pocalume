@@ -1,23 +1,71 @@
 import { test, expect, type Page } from '@playwright/test'
-const card1 = 'public/demo/photo1.jpg'
-const card2 = 'public/demo/photo2.jpg'
+import { fixture } from './fixtures'
+import { blank, emptyCard, emptyEntity, emptyRecord, type Library } from '../src/model'
+const card1 = 'public/mark.svg'
+const card2 = 'public/lumi.svg'
+
+async function openWithState(page: Page, lib: Library) {
+  await page.goto('/')
+  await expect(page.locator('.empty')).toBeVisible()
+  await page.evaluate(async (lib) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('pocalume')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const front = await (await fetch('/mark.svg')).blob()
+    const back = await (await fetch('/lumi.svg')).blob()
+    const tx = db.transaction(['state', 'media'], 'readwrite')
+    tx.objectStore('state').put({ version: 2, lib }, 'main')
+    for (const [key, blob] of Object.entries({ front, back })) {
+      tx.objectStore('media').put({ original: blob, full: blob, thumb: blob }, key)
+    }
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error)
+    })
+    db.close()
+  }, lib)
+  await page.reload()
+}
+test('existing browsers automatically remove legacy cards, records, pins and unused data', async ({
+  page,
+}) => {
+  const lib = blank()
+  lib.entities = [
+    { ...emptyEntity('group'), id: 'demo-1', name: 'old' },
+    { ...emptyEntity('group'), id: 'own', name: 'my group' },
+  ]
+  lib.cards = [{ ...emptyCard(), id: 'example-1', front: { key: 'photo1' } }]
+  lib.records = { 'example-1': emptyRecord() }
+  lib.settings.pins = ['demo-1', 'own']
+  await openWithState(page, lib)
+  await expect(page.locator('.empty')).toBeVisible()
+  await expect(page.locator('.pinned .nav-item')).toHaveCount(1)
+  await expect(page.locator('.pinned')).toContainText('my group')
+  await page.reload()
+  await expect(page.locator('.counters strong')).toHaveText(['0', '0', '0', '0'])
+  await page.getByRole('link', { name: '團體與成員' }).click()
+  await expect(page.locator('.entity-row')).toHaveCount(1)
+})
 test('mobile flip, filtering, live rename and reassignment', async ({ page }) => {
   const { click, top, option, input } = ui(page)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/')
+  await openWithState(page, fixture())
   await page.locator('article').first().locator('.open-card').click()
+  const front = await top().locator('.lightbox img').getAttribute('src')
   await click('查看背面')
-  await expect(top().locator('.lightbox img')).toHaveAttribute('src', '/demo/reverse.svg')
+  await expect(top().locator('.lightbox img')).not.toHaveAttribute('src', front!)
   await click('查看正面')
   await top().locator('.batch-link').click()
   await expect(page.locator('article')).toHaveCount(2)
   await page.getByRole('button', { name: '清除全部' }).click()
   await page.getByRole('button', { name: '篩選', exact: true }).click()
   await page.getByRole('button', { name: '團體', exact: true }).click()
-  await click('IVE')
+  await click('Group A')
   await page.getByRole('button', { name: '系列', exact: true }).click()
   await expect(top().locator('.options button')).toHaveCount(2)
-  await click('IVE SWITCH')
+  await click('Series A')
   await expect(page.locator('article')).toHaveCount(2)
   await page.getByRole('button', { name: '純圖片模式' }).click()
   await expect(page.locator('.caption')).toHaveCount(0)
@@ -30,19 +78,19 @@ test('mobile flip, filtering, live rename and reassignment', async ({ page }) =>
   await click('儲存')
   await expect(page.locator('dialog')).toHaveCount(0)
   await page.getByLabel('全站搜尋').fill('WiTH2.0')
-  await expect(page.locator('article')).toHaveCount(6)
+  await expect(page.locator('article')).toHaveCount(4)
   await page.getByRole('button', { name: '開啟選單' }).click()
   await page.getByRole('link', { name: '資料管理' }).click()
   await page.locator('.tabs').getByText('通路').click()
   await page.getByLabel('刪除通路').first().click()
-  await expect(top()).toContainText('3 個批次、6 張小卡')
-  await option('替代通路', 'Sony Music')
+  await expect(top()).toContainText('2 個批次、4 張小卡')
+  await option('替代通路', 'Store B')
   await click('重新指定並刪除')
   await expect(page.locator('dialog')).toHaveCount(0)
   await expect(page.locator('.entity-row')).toHaveCount(1)
-  await expect(page.locator('.entity-row')).toContainText('6 張小卡')
-  await page.getByLabel('全站搜尋').fill('sony2.0')
-  await expect(page.locator('article')).toHaveCount(6)
+  await expect(page.locator('.entity-row')).toContainText('4 張小卡')
+  await page.getByLabel('全站搜尋').fill('sb2.0')
+  await expect(page.locator('article')).toHaveCount(4)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 })
 function ui(page: Page) {
@@ -128,23 +176,24 @@ test('nested creation, crop, naming, custom fields, search, persistence and back
 })
 test('upload and move multiple cards, adjust personal status and delete', async ({ page }) => {
   const { top, click, option } = ui(page)
-  await page.goto('/')
+  await openWithState(page, fixture())
   await page.getByRole('button', { name: '新增小卡' }).click()
-  await option('批次', 'IVE｜')
+  await option('批次', 'Group A｜')
   await top().getByLabel('批次上傳正面').setInputFiles([card1, card2])
   await expect(top().locator('.thumbnails button')).toHaveCount(2)
-  await click('Rei')
+  await click('A1')
   await click('編輯第 2 張')
-  await click('Gaeul')
+  await click('A2')
   await click('儲存 2 張小卡')
+  await click('仍要儲存')
   await expect(page.locator('dialog')).toHaveCount(0)
   await page.getByRole('link', { name: '小卡圖鑑' }).click()
-  await expect(page.locator('article')).toHaveCount(14)
+  await expect(page.locator('article')).toHaveCount(6)
   await page.getByText('批次操作', { exact: true }).click()
   await page.locator('.open-card').nth(0).click()
   await page.locator('.open-card').nth(1).click()
   await page.getByText('修改或移動').click()
-  await option('批次', 'aespa｜')
+  await option('批次', 'Group B｜')
   await click('儲存')
   await expect(top().getByRole('alert')).toContainText('成員')
   await top().getByText('重新指定成員').click()
@@ -152,27 +201,29 @@ test('upload and move multiple cards, adjust personal status and delete', async 
   await option('收藏狀態', '心願清單')
   await click('儲存')
   await click('套用變更')
+  await expect(page.locator('dialog')).toHaveCount(0)
   await page.getByRole('link', { name: '心願清單' }).click()
-  await expect(page.locator('article')).toHaveCount(4)
+  await expect(page.locator('article')).toHaveCount(2)
   await page.locator('.quick-status').first().click()
   await click('已收藏')
   await top().getByLabel('持有數量').fill('3')
   await click('儲存')
-  await expect(page.locator('article')).toHaveCount(3)
+  await expect(page.locator('article')).toHaveCount(1)
   await page.getByText('批次操作').click()
   await page.locator('.open-card').first().click()
   await page.getByLabel('刪除所選').click()
   await click('確認刪除')
-  await expect(page.locator('article')).toHaveCount(2)
+  await expect(page.locator('article')).toHaveCount(0)
 })
-test('mobile navigation, remove sample, dark theme and persistence', async ({ page }) => {
+test('mobile navigation, empty start, dark theme and persistence', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/')
   await page.getByRole('button', { name: '切換深色模式' }).click()
   await page.getByLabel('開啟選單').click()
   await page.getByRole('link', { name: '網站設定' }).click()
-  await page.getByRole('button', { name: '移除示範資料' }).click()
-  await ui(page).click('移除示範資料')
+  await expect(page.getByText(/示範|範例/)).toHaveCount(0)
+  await page.getByLabel('開啟選單').click()
+  await page.getByRole('link', { name: '首頁' }).click()
   await expect(page.locator('.empty')).toContainText('第一張')
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')

@@ -175,20 +175,26 @@ function CardDetail({ id }: { id: string }) {
     >
       <div className="card-form detail">
         <div className="stack photo-column">
-          <button
-            className="lightbox"
-            aria-label="放大圖片"
-            onClick={() =>
-              show(
-                <Modal title="放大圖片" wide>
-                  <Picture full photo={photo} className="enlarge" />
-                </Modal>,
-              )
-            }
-          >
-            <Picture full photo={photo} key={photo?.key} alt={idx.people(c)} />
-            <ZoomIn />
-          </button>
+          {!photo ? (
+            <button className="btn soft" onClick={() => show(<CardForm initial={c} />)}>
+              補上正面圖片
+            </button>
+          ) : (
+            <button
+              className="lightbox"
+              aria-label="放大圖片"
+              onClick={() =>
+                show(
+                  <Modal title="放大圖片" wide>
+                    <Picture full photo={photo} className="enlarge" />
+                  </Modal>,
+                )
+              }
+            >
+              <Picture full photo={photo} key={photo?.key} alt={idx.people(c)} />
+              <ZoomIn />
+            </button>
+          )}
           {c.back && (
             <button className="btn" onClick={() => flip(!back)}>
               <ArrowLeftRight />

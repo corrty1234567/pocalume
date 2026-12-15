@@ -3,7 +3,9 @@ test('responsive home and card form', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('/')
-  await expect(page.locator('article')).toHaveCount(6)
+  await expect(page.locator('.empty')).toContainText('從第一張小卡開始收藏')
+  await expect(page.locator('article, .fan, .pinned .nav-item')).toHaveCount(0)
+  await expect(page.locator('.counters strong')).toHaveText(['0', '0', '0', '0'])
   for (const [width, height] of [
     [1440, 960],
     [1280, 800],

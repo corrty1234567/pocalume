@@ -9,6 +9,7 @@ import {
 } from '@zip.js/zip.js'
 import { kinds, reconcile, statuses, type Library } from './model'
 import { media, photos, type Media } from './storage'
+import { cleanLegacyLibrary } from './migration'
 
 const parts = ['original', 'full', 'thumb'] as const
 const validKey = (id: string) =>
@@ -96,7 +97,7 @@ export async function exportData(lib: Library) {
       await zip.add(path, new BlobReader(m[part]))
     }
   }
-  await zip.add('pocalume.json', new TextReader(JSON.stringify({ schema: 1, lib, files })))
+  await zip.add('pocalume.json', new TextReader(JSON.stringify({ schema: 2, lib, files })))
   const url = URL.createObjectURL(await zip.close())
   const a = document.createElement('a')
   a.download = 'Pocalume-' + new Date().toISOString().slice(0, 10) + '.zip'
@@ -113,8 +114,8 @@ export async function importData(file: File) {
     const json = entries.get('pocalume.json')
     if (!json || json.uncompressedSize > 200_000_000) throw Error('無法辨識備份')
     const { schema, lib, files } = JSON.parse(await json.getData(new TextWriter()))
-    if (schema !== 1) throw Error('備份版本不相容')
-    const checked = validate(lib)
+    if (schema !== 1 && schema !== 2) throw Error('備份版本不相容')
+    const checked = validate(schema === 1 ? cleanLegacyLibrary(lib) : lib)
     const images = new Map<string, Media>()
     for (const key of photos(checked)) {
       const item = {} as Media

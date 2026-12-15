@@ -455,33 +455,6 @@ aside nav,
   font-weight: 900;
   background: var(--soft);
 }
-.letter[data-brand='IVE'] {
-  background: #19181e;
-  color: white;
-  letter-spacing: -1px;
-  font-size: 12px;
-  font-style: italic;
-}
-.letter[data-brand='aespa'] {
-  background: linear-gradient(135deg, #e0b3fc, #8670e3);
-  color: white;
-  font: italic 24px Georgia;
-}
-.letter[data-brand='NewJeans'] {
-  background: #a8d8ff;
-  color: #155ea1;
-  letter-spacing: -1px;
-  font-size: 14px;
-  font-weight: 1000;
-  font-style: italic;
-}
-.letter[data-brand='LE SSERAFIM'] {
-  background: #202023;
-  color: white;
-  font-size: 21px;
-  font-weight: 500;
-  line-height: 1;
-}
 main {
   margin-left: var(--sidebar);
 }
@@ -622,7 +595,7 @@ kbd {
   border-radius: 23px;
   overflow: hidden;
   height: clamp(210px, 16.4vw, 280px);
-  background: #eee7ff url('/demo/sky.jpg') right 49%/96% auto no-repeat;
+  background: #eee7ff url('/sky.jpg') right 49%/96% auto no-repeat;
   color: #29243e;
 }
 .hero::before {

@@ -60,6 +60,7 @@ export type Card = {
   id: string
   batch: string
   front?: Photo
+  needsFront?: boolean
   back?: Photo
   members: string[]
   all: boolean
@@ -121,7 +122,7 @@ export const blank = (): Library => ({
   entities: [],
   cards: [],
   records: {},
-  settings: { dark: false, nickname: 'Lumi', density: 0, pure: false, pins: [] },
+  settings: { dark: false, nickname: '收藏家', density: 0, pure: false, pins: [] },
 })
 export function withStatus(r: Collection, status: Status): Collection {
   return { ...r, status, qty: status === '已收藏' ? Math.max(r.qty, 1) : 0 }
@@ -270,10 +271,10 @@ export function fieldError(f: Field, v = '') {
     return '請檢查「' + f.name + '」的格式或選項'
   return ''
 }
-export function cardError(c: Card, idx: Index) {
+export function cardError(c: Card, idx: Index, allowMissingFront = false) {
   const b = idx.get(c.batch)
   if (b?.kind !== 'batch') return '請選擇批次'
-  if (!c.front?.key) return '請上傳正面圖片'
+  if (!c.front?.key && !allowMissingFront) return '請上傳正面圖片'
   if (!c.all && !c.members.length) return '請選擇成員或全團'
   if (c.members.some((id) => idx.get(id)?.kind !== 'member' || idx.get(id)?.group !== b.group))
     return '小卡成員與團體不符，請先處理原有成員關聯'
@@ -318,7 +319,7 @@ export function reconcile(lib: Library): Library {
   const cards = lib.cards.map((c) => {
     const b = idx.get(c.batch)
     const next = b ? defaults(c, b, idx) : c
-    const error = cardError(next, idx)
+    const error = cardError(next, idx, next.needsFront === true)
     if (error) throw Error('相關小卡無法更新。' + error + '。請先編輯小卡或設定有效的欄位預設值。')
     return JSON.stringify(next.values) === JSON.stringify(c.values) ? c : next
   })

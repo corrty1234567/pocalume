@@ -90,12 +90,10 @@ export function Home() {
     .list('series')
     .filter((s) => cards.has(s.id))
     .slice(0, 3)
-  const hero = recent.slice(0, 3)
-  const examples = [7, 8, 9].map((n) => data.cards.find((c) => c.id === 'example-' + n))
-  const photos =
-    hero.length === 3 && hero.every((c) => c.id.startsWith('example-')) && examples.every((c) => c?.front)
-      ? examples.map((c) => c?.front)
-      : hero.map((c) => c.front)
+  const photos = recent
+    .filter((c) => c.front)
+    .slice(0, 3)
+    .map((c) => c.front)
   const counters = [
     { label: '全部小卡', n: summary.total, Icon: Layers3, action: () => go('cards') },
     { label: '已收藏', n: summary.owned, Icon: BadgeCheck, action: () => go('owned') },
@@ -130,11 +128,13 @@ export function Home() {
             ))}
           </div>
         </div>
-        <div aria-hidden="true" className={'fan count' + photos.length}>
-          {photos.map((p, i) => (
-            <Picture photo={p} key={i} />
-          ))}
-        </div>
+        {photos.length > 0 && (
+          <div aria-hidden="true" className={'fan count' + photos.length}>
+            {photos.map((p, i) => (
+              <Picture photo={p} key={i} />
+            ))}
+          </div>
+        )}
       </div>
       <section>
         <Section icon={<Clock3 />} title="最近新增">
@@ -153,7 +153,7 @@ export function Home() {
           <Empty text="從第一張小卡開始收藏">
             <button className="btn primary" onClick={() => show(<CardForm />)}>
               <Plus />
-              新增小卡
+              新增第一張小卡
             </button>
           </Empty>
         )}

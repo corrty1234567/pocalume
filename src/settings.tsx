@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 import { Download, Moon, Sun, Upload } from 'lucide-react'
-import { demo } from './demo'
-import { reconcile } from './model'
 import { Confirm, Input, Section, useApp } from './ui'
 import { ImageField } from './images'
 export function Backup() {
@@ -65,43 +63,13 @@ export function Backup() {
   )
 }
 export function SettingsPage() {
-  const { data, settings, save, show, go, toast } = useApp()
+  const { data, settings, save, toast } = useApp()
   const s = data.settings
   const [name, set] = useState(s.nickname)
   const [size, estimate] = useState('')
   useEffect(() => {
     navigator.storage?.estimate().then((v) => estimate(((v.usage || 0) / 1024 / 1024).toFixed(1) + ' MB'))
   }, [data])
-  const hasExamples =
-    data.entities.some((e) => e.id.startsWith('demo-')) || data.cards.some((c) => c.id.startsWith('example-'))
-  function clean() {
-    const cards = data.cards.filter((c) => !c.id.startsWith('example-'))
-    const ids = new Set(cards.flatMap((c) => [c.batch, ...c.members]))
-    const keep = data.entities.filter((e) => !e.id.startsWith('demo-') || ids.has(e.id))
-    for (const e of keep) [e.group, e.series, e.channel, e.type].forEach((id) => ids.add(id))
-    const entities = data.entities.filter((e) => !e.id.startsWith('demo-') || ids.has(e.id))
-    const records = Object.fromEntries(cards.map((c) => [c.id, data.records[c.id]]).filter(([, r]) => r))
-    const next = {
-      ...data,
-      entities,
-      cards,
-      records,
-      settings: { ...s, pins: s.pins.filter((id) => entities.some((e) => e.id === id)) },
-    }
-    show(
-      <Confirm
-        danger
-        title="移除示範資料"
-        ok="移除示範資料"
-        action={async () => {
-          if (await save(reconcile(next), '已移除未被使用的示範資料')) go('home')
-        }}
-      >
-        會移除 {data.cards.length - cards.length} 張示範小卡和 {data.entities.length - entities.length}{' '}
-        筆示範資料，包含你對這些範例的修改。你建立的資料及其關聯會保留。
-      </Confirm>,
-    )
-  }
   return (
     <div className="page stack settings-page">
       <h1>網站設定</h1>
@@ -148,29 +116,6 @@ export function SettingsPage() {
         )}
       </section>
       <Backup />
-      <section className="panel stack">
-        <h2>示範圖鑑</h2>
-        <p>
-          初始團體、成員與專輯名稱僅供操作示範。人物與封面為 AI 生成的虛構示意圖，不代表本人或官方發行品。
-        </p>
-        {hasExamples ? (
-          <button className="btn red" onClick={clean}>
-            移除示範資料
-          </button>
-        ) : (
-          !data.cards.length &&
-          !data.entities.length && (
-            <button
-              className="btn"
-              onClick={() =>
-                save({ ...demo(), settings: { ...s, pins: demo().settings.pins } }, '已載入範例')
-              }
-            >
-              載入示範圖鑑
-            </button>
-          )
-        )}
-      </section>
     </div>
   )
 }

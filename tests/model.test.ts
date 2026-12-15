@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { demo } from '../src/demo'
+import { fixture } from './fixtures'
+import { cleanLegacyLibrary } from '../src/migration'
 import {
   cardError,
   defaults,
@@ -16,50 +17,63 @@ import {
 import { frame, fresh } from '../src/crop'
 
 test('search and filter 20,000 card records without dropping duplicate versions', (t) => {
-  const lib = demo(),
+  const lib = fixture(),
     idx = makeIndex(lib.entities)
-  const cards = Array.from({ length: 20000 }, (_, i) => ({ ...lib.cards[i % 12], id: 'copy-' + i }))
+  const cards = Array.from({ length: 20000 }, (_, i) => ({
+    ...lib.cards[i % lib.cards.length],
+    id: 'copy-' + i,
+  }))
   const start = performance.now()
   const matching = cards.filter(
     (c) =>
       matches(idx, c, { group: idx.get(lib.cards[0].batch)!.group, category: '專輯' }, '未收藏') &&
-      idx.search(c).includes('張員瑛'),
+      idx.search(c).includes('aliasa1'),
   )
   const elapsed = performance.now() - start
   t.diagnostic('20,000 records in ' + Math.round(elapsed) + ' ms')
-  assert.equal(matching.length, 1667)
-  assert.equal(idx.title(matching.at(-1)!), 'IVE SWITCH 1.0 專輯卡')
+  assert.equal(matching.length, 5000)
+  assert.equal(idx.title(matching.at(-1)!), 'Series A sa2.0 測試卡類')
 })
 
 test('batch names preserve case, omit blank parts and respond to related changes', () => {
-  const lib = demo()
+  const lib = fixture()
   const idx = makeIndex(lib.entities)
-  const card = lib.cards[1]
+  const card = lib.cards[2]
   const b = idx.get(card.batch)!
   const channel = idx.get(b.channel)!
-  assert.equal(idx.title(card), 'Armageddon wm2.0 通路特典卡')
+  assert.equal(idx.title(card), 'Series B sa2.0 測試卡類')
   channel.short = 'Wm'
   channel.aliases = ['特別代號']
   card.names = ['別稱', '卡名']
   card.main = '卡名'
-  assert.equal(idx.title(card), 'Armageddon Wm2.0 通路特典卡 卡名')
-  for (const q of ['特別代號', 'WITHMUU', '別稱', 'winter', '金旼炡', 'AESPA', '通路特典卡', 'wm2.0'])
+  assert.equal(idx.title(card), 'Series B Wm2.0 測試卡類 卡名')
+  for (const q of ['特別代號', 'Store A', '別稱', 'B1', 'aliasB1', 'Group B', '測試卡類', 'wm2.0'])
     assert.ok(idx.search(card).includes(normalize(q)))
   channel.short = ''
-  assert.equal(idx.title(card), 'Armageddon WITHMUU2.0 通路特典卡 卡名')
+  assert.equal(idx.title(card), 'Series B Store A2.0 測試卡類 卡名')
   b.channel = ''
-  assert.equal(idx.title(card), 'Armageddon 2.0 通路特典卡 卡名')
+  assert.equal(idx.title(card), 'Series B 2.0 測試卡類 卡名')
   assert.ok(sameBatch(b, { ...b, id: 'copy' }))
   assert.ok(!sameBatch(b, { ...b, id: 'copy', channel: channel.id }))
   assert.ok(!sameBatch(b, { ...b, id: 'copy', group: 'other' }))
 })
 test('required custom values, valid options and ordered naming', () => {
-  const lib = demo(),
+  const lib = fixture(),
     idx = makeIndex(lib.entities)
   const c = lib.cards[0],
     b = idx.get(c.batch)!
   const type = idx.get(b.type)!
-  const field = { ...idx.list('type').at(-1)!.fields[0], inTitle: true, required: true }
+  const field = {
+    id: 'event-date',
+    name: '活動日期',
+    help: '',
+    options: [],
+    initial: '',
+    type: 'date' as const,
+    visible: true,
+    inTitle: true,
+    required: true,
+  }
   type.fields = [
     field,
     { ...field, id: 'site', name: '場次', initial: '晚場', type: 'single', options: ['晚場', '午場'] },
@@ -69,12 +83,12 @@ test('required custom values, valid options and ordered naming', () => {
   card.values[field.id] = '2026-02-20'
   card.names = ['限定版']
   assert.equal(cardError(card, idx), '')
-  assert.equal(idx.title(card), 'IVE SWITCH 1.0 專輯卡 2026-02-20 晚場 限定版')
+  assert.equal(idx.title(card), 'Series A sa2.0 測試卡類 2026-02-20 晚場 限定版')
   card.values.site = '不存在'
   assert.match(cardError(card, idx), /場次/)
 })
 test('invalid group edits are rejected, valid reassignment preserves records', () => {
-  const lib = demo(),
+  const lib = fixture(),
     idx = makeIndex(lib.entities),
     b = idx.get(lib.cards[0].batch)!
   const other = idx.list('batch')[1]
@@ -90,15 +104,15 @@ test('invalid group edits are rejected, valid reassignment preserves records', (
   assert.equal(impact(lib, member).cards, 1)
   const next = replaceEntity(lib, member, idx.list('member')[1].id)
   assert.equal(next.records, lib.records)
-  assert.equal(makeIndex(next.entities).people(next.cards[0]), 'Yujin')
-  assert.throws(() => replaceEntity(lib, member, lib.cards[1].members[0]), /成員/)
+  assert.equal(makeIndex(next.entities).people(next.cards[0]), 'A2')
+  assert.throws(() => replaceEntity(lib, member, lib.cards[2].members[0]), /成員/)
   assert.deepEqual(stats(lib.cards, lib.records), {
-    total: 12,
-    owned: 7,
-    qty: 7,
-    collecting: 2,
-    wish: 2,
-    percent: 58,
+    total: 4,
+    owned: 2,
+    qty: 2,
+    collecting: 0,
+    wish: 0,
+    percent: 50,
   })
   assert.equal(
     lib.cards.filter((c) =>
@@ -111,6 +125,39 @@ test('invalid group edits are rejected, valid reassignment preserves records', (
     ).length,
     1,
   )
+})
+test('legacy cleanup preserves personal images, records, and the minimum set of referenced entities', () => {
+  const lib = fixture()
+  const original = lib.cards[0]
+  const series = lib.entities.find((e) => e.kind === 'series')!
+  const batch = lib.entities.find((e) => e.id === original.batch)!
+  const channel = lib.entities.find((e) => e.id === batch.channel)!
+  const unused = lib.entities.find((e) => e.name === 'Store B')!
+  unused.id = 'demo-9'
+  series.id = batch.series = 'demo-1'
+  series.image = { key: 'cover20' }
+  channel.id = 'demo-2'
+  for (const item of lib.entities) if (item.kind === 'batch') item.channel = channel.id
+  const custom = { ...original, id: 'custom', front: { key: 'personal' }, back: { key: 'reverse' } }
+  lib.cards = [
+    { ...original, id: 'example-1', front: { key: 'photo1' } },
+    custom,
+    { ...original, id: 'copy', front: { key: 'photo2' } },
+  ]
+  lib.records = { 'example-1': lib.records[original.id], custom: lib.records[original.id] }
+  const next = reconcile(cleanLegacyLibrary(lib))
+  assert.deepEqual(
+    next.cards.map((c) => c.id),
+    ['custom', 'copy'],
+  )
+  assert.equal(next.cards[0].front?.key, 'personal')
+  assert.equal(next.cards[0].back, undefined)
+  assert.equal(next.cards[1].front, undefined)
+  assert.match(cardError(next.cards[1], makeIndex(next.entities)), /正面圖片/)
+  assert.deepEqual(Object.keys(next.records), ['custom'])
+  assert.ok(!next.entities.some((e) => e.id === unused.id))
+  assert.equal(next.entities.find((e) => e.id === series.id)?.image, undefined)
+  assert.equal(makeIndex(next.entities).title(next.cards[0]), 'Series A sa2.0 測試卡類')
 })
 test('rotated crop stays inside original image even with excessive dragging', () => {
   for (const [w, h] of [
