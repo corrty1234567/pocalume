@@ -28,6 +28,76 @@ async function openWithState(page: Page, lib: Library) {
   }, lib)
   await page.reload()
 }
+test('series navigation is a deep link from every overview and survives reload and editing', async ({
+  page,
+}) => {
+  const lib = fixture()
+  const series = lib.entities.find((e) => e.kind === 'series')!
+  series.notes = '測試系列說明'
+  series.date = '2026-11-20'
+  await openWithState(page, lib)
+  const path = '/series/group_a/series_a'
+  const heading = page.getByRole('heading', { name: 'Series A', exact: true })
+  const openSeries = async () => {
+    await page
+      .getByRole('link', { name: /Series A/ })
+      .first()
+      .click()
+    await expect(page).toHaveURL(path)
+    await expect(heading).toBeVisible()
+    await expect(page.locator('dialog')).toHaveCount(0)
+  }
+  await openSeries()
+  await expect(page.locator('article')).toHaveCount(2)
+  await expect(page.locator('.series-progress')).toContainText('50%')
+  await expect(page.locator('.series-overview')).toContainText(series.notes)
+  await expect(page.locator('.series-overview')).toContainText(series.date)
+  await expect(page.locator('.batch-tile')).toHaveCount(1)
+  const images = page.locator('.series-detail img')
+  await expect(images).toHaveCount(4)
+  await images.evaluateAll(async (elements) => {
+    await document.fonts.ready
+    await Promise.all(elements.map((image) => (image as HTMLImageElement).decode()))
+  })
+  await page.screenshot({ path: 'test-results/series.png', animations: 'disabled' })
+  await page.reload()
+  await expect(heading).toBeVisible()
+  await page.goBack()
+  await expect(page.locator('.home')).toBeVisible()
+  await page.goForward()
+  await expect(heading).toBeVisible()
+  await page.getByRole('link', { name: '返回系列圖鑑' }).click()
+  await expect(page).toHaveURL('/series')
+  await openSeries()
+  await page.getByRole('link', { name: '團體與成員' }).click()
+  await page.locator('.entity-open').first().click()
+  await openSeries()
+  await page.getByRole('link', { name: '資料管理' }).click()
+  await page.locator('.tabs').getByText('系列', { exact: true }).click()
+  await openSeries()
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByRole('button', { name: /^A1 Series A/ }).click()
+  await openSeries()
+  await page.getByLabel('編輯系列').click()
+  await ui(page).input('系列名稱', '系列 甲')
+  await ui(page).click('儲存')
+  await expect(page).toHaveURL('/series/group_a/' + encodeURIComponent('系列_甲'))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '系列 甲', exact: true })).toBeVisible()
+  await expect(images).toHaveCount(4)
+  await page.screenshot({ path: 'test-results/series-mobile.png', animations: 'disabled' })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await page.getByRole('button', { name: '新增批次' }).click()
+  await expect(ui(page).button('系列')).toHaveText('系列 甲')
+  await ui(page).click('取消')
+  await page.goto('/serIes/group_b/series_b')
+  await expect(page.getByRole('heading', { name: 'Series B', exact: true })).toBeVisible()
+  await page.goto('/series/missing/record')
+  await expect(page.locator('.empty')).toContainText('找不到此系列')
+  await page.getByRole('link', { name: '返回系列圖鑑' }).click()
+  await expect(page).toHaveURL('/series')
+})
 test('existing browsers automatically remove legacy cards, records, pins and unused data', async ({
   page,
 }) => {

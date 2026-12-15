@@ -20,18 +20,9 @@ import {
   type Photo,
 } from './model'
 import { media, type Media } from './storage'
+import type { Page } from './routes'
+export { pages, type Page } from './routes'
 
-export const pages = {
-  home: '首頁',
-  cards: '小卡圖鑑',
-  groups: '團體與成員',
-  series: '系列圖鑑',
-  owned: '我的收藏',
-  wish: '心願清單',
-  manage: '資料管理',
-  settings: '網站設定',
-}
-export type Page = keyof typeof pages
 type AppContext = {
   data: Library
   idx: Index
@@ -42,9 +33,36 @@ type AppContext = {
   toast: (msg: string) => void
   settings: (patch: Partial<Settings>) => void
   go: (p: Page, filters?: Filters, query?: string) => void
+  href: (p: Page, filters?: Filters, query?: string) => string
 }
 export const Context = createContext<AppContext>(null!)
 export const useApp = () => useContext(Context)
+
+export function SeriesLink({
+  id,
+  className,
+  children,
+}: {
+  id?: string
+  className?: string
+  children: ReactNode
+}) {
+  const { href, go } = useApp()
+  const filters = id ? { series: id } : {}
+  return (
+    <a
+      href={href('series', filters)}
+      className={className}
+      onClick={(event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        go('series', filters)
+      }}
+    >
+      {children}
+    </a>
+  )
+}
 
 export function IconBtn({
   title,

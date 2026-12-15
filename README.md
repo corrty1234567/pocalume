@@ -48,6 +48,22 @@ git push -u origin main
 | Node.js | 本機使用 22.15，建議選 22.x |
 | Environment Variables | 留空 |
 
+## 更新已連接的網站
+
+在專案根目錄執行以下三行，將「更新內容」換成這次修改的摘要。
+
+```powershell
+git add .
+git commit -m "更新內容"
+git push origin main
+```
+
+## 系列網址
+
+從首頁、系列圖鑑、團體、批次、資料管理或小卡詳情點選系列，就會前往 `/series/團體名稱/系列名稱`。網址使用小寫英文字母，空白與標點改為底線。若名稱產生相同網址，系統會在後建立的系列網址加上識別碼。修改名稱後請更新書籤。
+
+網址只會定位到目前瀏覽器中的系列，無法傳送收藏或圖片。換裝置時請先匯入自己的備份。專案依 [Vercel 的 Vite 單頁應用程式設定](https://vercel.com/docs/frameworks/frontend/vite#using-vite-to-make-spas) 在 `vercel.json` 加入重寫規則，以支援直接開啟與重新整理系列頁面。
+
 ## 第一次使用
 
 - 第一次開啟時圖鑑為空白。按「新增第一張小卡」，即可從頭建立自己的資料。

@@ -27,7 +27,8 @@ import './style.css'
 import { makeIndex, type Filters, type Library, type Settings as Preferences } from './model'
 import { discard, loadLibrary, saveLibrary, type Media } from './storage'
 import { Context, GroupIcon, IconBtn, Picture, pages, type Page } from './ui'
-import { Browse, Home, Pins } from './browse'
+import { Browse, Home, Pins, SeriesPage } from './browse'
+import { makeRoutes } from './routes'
 import { CardForm } from './forms'
 import { Gallery } from './gallery'
 import { SettingsPage } from './settings'
@@ -42,22 +43,13 @@ const routes = {
   manage: Database,
   settings: Settings,
 }
-function current() {
-  const [name, qs] = location.hash.slice(1).split('?')
-  const params = new URLSearchParams(qs)
-  const q = params.get('q') || ''
-  params.delete('q')
-  return {
-    page: (Object.hasOwn(pages, name) ? name : 'home') as Page,
-    filters: Object.fromEntries(params) as Filters,
-    q,
-  }
-}
 function App({ initial }: { initial: Library }) {
   const [data, set] = useState(initial)
   const idx = useMemo(() => makeIndex(data.entities), [data.entities])
-  const [route, routeTo] = useState(current)
-  const { page, filters, q } = route
+  const { href, read } = useMemo(() => makeRoutes(data.entities), [data.entities])
+  const [route, routeTo] = useState(() => read(location))
+  const { page, filters, q, seriesId } = route
+  const series = seriesId ? idx.get(seriesId) : undefined
   const query = useDeferredValue(q)
   const [revision, bump] = useState(0)
   const [modals, stack] = useState<ReactNode[]>([])
@@ -108,7 +100,7 @@ function App({ initial }: { initial: Library }) {
     stack((a) => a.slice(0, -n))
   }
   function reset() {
-    routeTo(current())
+    routeTo(read(location))
     bump((n) => n + 1)
     stack([])
     toggle(false)
@@ -116,25 +108,28 @@ function App({ initial }: { initial: Library }) {
     window.scrollTo(0, 0)
   }
   function go(page: Page, f: Filters = {}, q = '') {
-    const params = new URLSearchParams()
-    for (const [k, v] of Object.entries(f)) if (v) params.set(k, v)
-    if (q) params.set('q', q)
-    const url = '#' + page + (params.size ? '?' + params : '')
-    if (url !== location.hash) history.pushState(null, '', url)
+    const url = href(page, f, q)
+    if (url !== location.pathname + location.search + location.hash) history.pushState(null, '', url)
     reset()
   }
   function find(q: string) {
     if (page !== 'cards') go('cards', {}, q)
     else {
-      history.replaceState(null, '', '#cards' + (q ? '?q=' + encodeURIComponent(q) : ''))
+      history.replaceState(null, '', href('cards', {}, q))
       routeTo({ page: 'cards', q, filters: {} })
       if (!route.q) bump((n) => n + 1)
     }
   }
   useEffect(() => {
     document.documentElement.dataset.theme = s.dark ? 'dark' : 'light'
-    document.title = pages[page] + ' · Pocalume'
-  }, [s.dark, page])
+    document.title = (series ? series.name + ' · ' + idx.name(series.group) : pages[page]) + ' · Pocalume'
+  }, [s.dark, page, series, idx])
+  useEffect(() => {
+    if (!seriesId) return
+    const canonical = href('series', { series: seriesId })
+    if (location.pathname !== canonical) history.replaceState(null, '', canonical + location.search)
+    if (!series) routeTo(read(location))
+  }, [seriesId, series, href, read])
   useEffect(() => {
     if (!modals.length && !writing.current) discard()
     document.body.classList.toggle('locked', !!modals.length || mobile)
@@ -166,18 +161,18 @@ function App({ initial }: { initial: Library }) {
       document.removeEventListener('keydown', key)
       document.removeEventListener('pointerdown', outside)
     }
-  }, [])
+  }, [read])
   function nav(keys: Page[]) {
     return keys.map((k) => {
       const Icon = routes[k]
       return (
         <a
           key={k}
-          href={'#' + k}
+          href={href(k)}
           className={'nav-item ' + (k === page ? 'current' : '')}
           aria-current={k === page ? 'page' : undefined}
           onClick={(e) => {
-            if (!e.metaKey && !e.ctrlKey) {
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
               e.preventDefault()
               go(k)
             }
@@ -197,14 +192,15 @@ function App({ initial }: { initial: Library }) {
   )
   const lastDialog = document.querySelectorAll('dialog[open]')
   return (
-    <Context.Provider value={{ data, idx, busy, save, go, show, close, settings, toast }}>
+    <Context.Provider value={{ data, idx, busy, save, go, href, show, close, settings, toast }}>
       {mobile && <button className="scrim" aria-label="關閉選單" onClick={() => toggle(false)} />}
       <aside className={mobile ? 'shown' : ''}>
         <div className="brand-row">
           <a
-            href="#home"
+            href={href('home')}
             className="brand"
             onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
               e.preventDefault()
               go('home')
             }}
@@ -276,7 +272,11 @@ function App({ initial }: { initial: Library }) {
             >
               {s.dark ? <Sun /> : <Moon />}
             </IconBtn>
-            <button className="btn primary add-card" aria-label="新增小卡" onClick={() => show(<CardForm />)}>
+            <button
+              className="btn primary add-card"
+              aria-label="新增小卡"
+              onClick={() => show(<CardForm seriesId={series?.id} />)}
+            >
               <Plus />
               <span>新增小卡</span>
             </button>
@@ -307,6 +307,8 @@ function App({ initial }: { initial: Library }) {
               <Gallery page={page} init={filters} q={query} />
             ) : page === 'settings' ? (
               <SettingsPage />
+            ) : seriesId !== undefined ? (
+              <SeriesPage series={series} />
             ) : (
               <Browse page={page} />
             )}

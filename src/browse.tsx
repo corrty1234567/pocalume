@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
+  Album,
+  ArrowLeft,
   BadgeCheck,
   Bookmark,
   Check,
@@ -36,6 +38,7 @@ import {
   Picture,
   SearchBox,
   Section,
+  SeriesLink,
   entityOptions,
   useApp,
 } from './ui'
@@ -60,16 +63,16 @@ function Progress({ items }: { items: Card[] }) {
   )
 }
 function SeriesTile({ series: e, cards }: { series: Entity; cards: Card[] }) {
-  const { show, idx } = useApp()
+  const { idx } = useApp()
   return (
-    <button className="series-tile" onClick={() => show(<EntityView id={e.id} />)}>
-      <Picture photo={e.image || cards[0]?.front} alt={e.name} />
+    <SeriesLink className="series-tile" id={e.id}>
+      <Picture photo={e.image || cards[0]?.front} />
       <div className="grow">
         <h3>{e.name}</h3>
         <small>{idx.name(e.group)}</small>
         <Progress items={cards} />
       </div>
-    </button>
+    </SeriesLink>
   )
 }
 function seriesMap(cards: Card[], groupFor: (c: Card) => string) {
@@ -161,10 +164,10 @@ export function Home() {
       {newest.length > 0 && (
         <section>
           <Section icon={<Disc3 />} title="系列收藏進度">
-            <button className="link" onClick={() => go('series')}>
+            <SeriesLink className="link">
               查看全部
               <ChevronRight />
-            </button>
+            </SeriesLink>
           </Section>
           <div className="series-grid">
             {newest.map((e) => (
@@ -204,6 +207,142 @@ function Actions({ e }: { e: Entity }) {
     </div>
   )
 }
+function EntityLink({
+  entity,
+  children,
+  className,
+}: {
+  entity: Entity
+  children: ReactNode
+  className: string
+}) {
+  const { show } = useApp()
+  if (entity.kind === 'series')
+    return (
+      <SeriesLink className={className} id={entity.id}>
+        {children}
+      </SeriesLink>
+    )
+  return (
+    <button className={className} onClick={() => show(<EntityView id={entity.id} />)}>
+      {children}
+    </button>
+  )
+}
+
+export function SeriesPage({ series }: { series?: Entity }) {
+  const { data, idx, show, go } = useApp()
+  const [limit, more] = useState(60)
+  const back = (
+    <SeriesLink className="link">
+      <ArrowLeft />
+      返回系列圖鑑
+    </SeriesLink>
+  )
+  if (!series)
+    return (
+      <Empty text="這個瀏覽器裡找不到此系列">
+        <p>請確認網址，或在原本儲存收藏的瀏覽器開啟。</p>
+        {back}
+      </Empty>
+    )
+  const batches = idx.list('batch').filter((b) => b.series === series.id)
+  const cards = data.cards.filter((c) => idx.get(c.batch)?.series === series.id)
+  const grouped = seriesMap(cards, (c) => c.batch)
+  const addBatch = () => show(<EntityForm kind="batch" group={series.group} series={series.id} />)
+  return (
+    <div className="stack page series-detail">
+      <div className="section">
+        {back}
+        <Actions e={series} />
+      </div>
+      <section className="panel series-overview">
+        <Picture className="series-cover" photo={series.image || cards[0]?.front} alt={series.name} />
+        <div className="series-description">
+          <div className="row wrap tight">
+            <strong>{idx.name(series.group)}</strong>
+            <span>{series.category}</span>
+            {series.date && <time dateTime={series.date}>{series.date} 發行</time>}
+          </div>
+          <h1>{series.name}</h1>
+          {series.notes && <p>{series.notes}</p>}
+        </div>
+        <div className="series-progress">
+          <b>系列收藏進度</b>
+          <Progress items={cards} />
+        </div>
+      </section>
+      <section>
+        <Section icon={<Layers3 />} title={'批次（' + batches.length + '）'}>
+          <button className="btn soft" onClick={addBatch}>
+            <Plus />
+            新增批次
+          </button>
+        </Section>
+        {batches.length ? (
+          <div className="series-grid">
+            {batches.map((b) => {
+              const items = grouped.get(b.id) || []
+              return (
+                <EntityLink key={b.id} entity={b} className="series-tile batch-tile">
+                  <Picture photo={b.image || items[0]?.front} />
+                  <div className="grow">
+                    <h3>{idx.batchName(b)}</h3>
+                    <Progress items={items} />
+                  </div>
+                </EntityLink>
+              )
+            })}
+          </div>
+        ) : (
+          <Empty text="新增批次後，就能為這個系列加入小卡" />
+        )}
+      </section>
+      {batches.length > 0 && (
+        <section>
+          <Section icon={<Album />} title={'系列小卡（' + cards.length + '）'}>
+            {cards.length > 0 && (
+              <button className="link" onClick={() => go('cards', { series: series.id })}>
+                在圖鑑中查看
+                <ChevronRight />
+              </button>
+            )}
+          </Section>
+          {cards.length ? (
+            <div className={'cards density-' + data.settings.density}>
+              {cards.slice(0, limit).map((card) => (
+                <CardTile key={card.id} card={card} />
+              ))}
+            </div>
+          ) : (
+            <Empty text="這個系列還沒有小卡">
+              <button
+                className="btn primary"
+                onClick={() =>
+                  show(
+                    <CardForm
+                      seriesId={series.id}
+                      batchId={batches.length === 1 ? batches[0].id : undefined}
+                    />,
+                  )
+                }
+              >
+                <Plus />
+                新增系列小卡
+              </button>
+            </Empty>
+          )}
+          {cards.length > limit && (
+            <button className="btn more-series" onClick={() => more(limit + 60)}>
+              顯示更多小卡
+            </button>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
+
 function EntityView({ id }: { id: string }) {
   const { data, show, idx, go, close } = useApp()
   const e = idx.get(id)
@@ -217,8 +356,7 @@ function EntityView({ id }: { id: string }) {
     )
   const filters: Filters = { [e.kind]: e.id }
   const cards = data.cards.filter((c) => matches(idx, c, filters, '未收藏'))
-  const sections: Kind[] = e.kind === 'group' ? ['member', 'series'] : e.kind === 'series' ? ['batch'] : []
-  const group = e.kind === 'group' ? id : e.group
+  const sections: Kind[] = e.kind === 'group' ? ['member', 'series'] : []
   return (
     <Modal
       title={kinds[e.kind] + '資訊'}
@@ -252,32 +390,31 @@ function EntityView({ id }: { id: string }) {
         {e.notes && <p>{e.notes}</p>}
         <Progress items={cards} />
         {sections.map((k) => {
-          const children = idx.list(k).filter((x) => (e.kind === 'group' ? x.group === id : x.series === id))
+          const children = idx.list(k).filter((x) => x.group === id)
           return (
             <section key={k}>
               <Section title={kinds[k] + ' (' + children.length + ')'}>
-                <button
-                  className="link"
-                  onClick={() =>
-                    show(<EntityForm kind={k} group={group} series={k === 'batch' ? e.id : ''} />)
-                  }
-                >
+                <button className="link" onClick={() => show(<EntityForm kind={k} group={id} />)}>
                   <Plus />
                   新增{kinds[k]}
                 </button>
               </Section>
               <div className="row wrap">
                 {children.map((x) => (
-                  <button className="pill" key={x.id} onClick={() => show(<EntityView id={x.id} />)}>
+                  <EntityLink className="pill" key={x.id} entity={x}>
                     {x.image && <Picture photo={x.image} />}
                     {idx.label(x)}
-                    {k === 'batch' && ' · ' + cards.filter((c) => c.batch === x.id).length + ' 張'}
-                  </button>
+                  </EntityLink>
                 ))}
               </div>
             </section>
           )
         })}
+        {e.kind === 'batch' && (
+          <SeriesLink className="link" id={e.series}>
+            查看系列「{idx.name(e.series)}」<ChevronRight />
+          </SeriesLink>
+        )}
         {e.kind === 'batch' && (
           <button className="btn soft" onClick={() => show(<CardForm batchId={e.id} />)}>
             <Plus />
@@ -417,7 +554,7 @@ export function Browse({ page }: { page: 'groups' | 'series' | 'manage' }) {
               .join(' · ')
             return (
               <div key={e.id} className="entity-row">
-                <button className="entity-open" onClick={() => show(<EntityView id={e.id} />)}>
+                <EntityLink className="entity-open" entity={e}>
                   {e.kind === 'group' ? (
                     <GroupIcon group={e} />
                   ) : e.image || cards[0]?.front ? (
@@ -431,7 +568,7 @@ export function Browse({ page }: { page: 'groups' | 'series' | 'manage' }) {
                     <h3>{idx.label(e)}</h3>
                     <small>{details}</small>
                   </div>
-                </button>
+                </EntityLink>
                 <div className="row tight">
                   {sort === '自訂順序' && (
                     <Arrows i={i} total={list.length} onMove={(by) => reorder(i, by)} />

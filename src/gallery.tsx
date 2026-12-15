@@ -35,7 +35,7 @@ import {
   type Filters,
   type Status,
 } from './model'
-import { Arrows, Confirm, Empty, IconBtn, Modal, Pick, Picture, pages, useApp } from './ui'
+import { Arrows, Confirm, Empty, IconBtn, Modal, Pick, Picture, SeriesLink, pages, useApp } from './ui'
 import { BulkForm, CardForm, FilterFields, RecordForm } from './forms'
 
 const icons = { 已收藏: Check, 心願清單: Heart, 收集中: Clock3, 未收藏: CircleDashed }
@@ -141,7 +141,7 @@ function CardDetail({ id }: { id: string }) {
   const fields = [
     ['團體', idx.name(b.group)],
     ['成員', idx.people(c)],
-    ['系列', idx.name(b.series)],
+    ['系列', idx.name(b.series), 'series'],
     ['通路', idx.name(b.channel)],
     ['卡類', idx.name(b.type)],
     ...idx
@@ -219,10 +219,19 @@ function CardDetail({ id }: { id: string }) {
           <dl>
             {fields
               .filter(([, v]) => v)
-              .map(([k, v], i) => (
+              .map(([k, v, link], i) => (
                 <div key={i}>
                   <dt>{k}</dt>
-                  <dd>{v}</dd>
+                  <dd>
+                    {link === 'series' ? (
+                      <SeriesLink id={b.series} className="link">
+                        {v}
+                        <ChevronRight />
+                      </SeriesLink>
+                    ) : (
+                      v
+                    )}
+                  </dd>
                 </div>
               ))}
           </dl>

@@ -117,14 +117,18 @@ export function FilterFields({
 function BatchPick({
   value,
   change,
+  seriesId,
   optional = false,
 }: {
   value: string
   change: (id: string, created?: Entity) => void
+  seriesId?: string
   optional?: boolean
 }) {
   const { idx, show } = useApp()
-  const [f, set] = useState<Filters>({})
+  const [f, set] = useState<Filters>(() =>
+    seriesId ? { series: seriesId, group: idx.get(seriesId)?.group } : {},
+  )
   const b = idx.get(value)
   return (
     <div className="stack snug">
@@ -323,10 +327,12 @@ export function CardForm({
   initial,
   copy = false,
   batchId = '',
+  seriesId,
 }: {
   initial?: Card
   copy?: boolean
   batchId?: string
+  seriesId?: string
 }) {
   const { data, idx, save, show, close } = useApp()
   const edit = initial && !copy
@@ -511,7 +517,7 @@ export function CardForm({
           </div>
         </div>
         <div className="stack" key={c.id}>
-          <BatchPick value={c.batch} change={choose} />
+          <BatchPick value={c.batch} change={choose} seriesId={seriesId} />
           {b && <Members batch={b} c={c} change={update} />}
           {idx.fields(b).map((f) => (
             <CustomValue

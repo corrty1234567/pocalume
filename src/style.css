@@ -898,6 +898,86 @@ section > .section {
 .series-tile h3 {
   font-weight: 800;
 }
+.series-overview {
+  display: grid;
+  grid-template-columns: clamp(110px, 12vw, 168px) 1fr minmax(180px, 26%);
+  align-items: center;
+  gap: clamp(18px, 2vw, 36px);
+  padding: clamp(18px, 2vw, 32px);
+  background: linear-gradient(112deg, var(--soft), var(--surface) 72%);
+}
+.series-cover {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.series-description .row {
+  color: var(--muted);
+  font-size: 14px;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.series-description strong {
+  color: var(--accent);
+}
+.series-description h1 {
+  margin: 7px 0;
+}
+.series-description p {
+  font-size: 14px;
+}
+.series-progress {
+  padding-inline: 6px;
+}
+.series-progress .progress :is(small, b) {
+  font-size: 15px;
+}
+.series-progress progress {
+  height: 9px;
+}
+.series-detail > .section {
+  margin-bottom: -8px;
+}
+.series-detail .batch-tile h3 {
+  white-space: normal;
+}
+.series-detail .batch-tile > :is(img, .no-img) {
+  width: 64px;
+}
+.more-series {
+  width: 100%;
+  margin-top: 20px;
+}
+@media (max-width: 880px) {
+  .series-overview {
+    grid-template-columns: 96px 1fr;
+    gap: 16px;
+  }
+  .series-progress {
+    grid-column: 1/-1;
+    padding: 0;
+  }
+  .series-description .row {
+    font-size: 13px;
+    gap: 7px;
+  }
+}
+@media (max-width: 480px) {
+  .series-overview {
+    grid-template-columns: 76px minmax(0, 1fr);
+    padding: 15px;
+  }
+  .series-description h1 {
+    font-size: 21px;
+  }
+  .series-description p {
+    font-size: 13px;
+  }
+  .series-detail section .section {
+    flex-wrap: wrap;
+  }
+}
 .progress {
   margin-top: 9px;
 }
