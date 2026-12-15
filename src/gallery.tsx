@@ -1,0 +1,453 @@
+import { useMemo, useState } from 'react'
+import {
+  ArrowDownUp,
+  ArrowLeftRight,
+  Check,
+  CheckCheck,
+  ChevronRight,
+  CircleDashed,
+  Clock3,
+  Copy,
+  Grid2X2,
+  Grid3X3,
+  Heart,
+  Image,
+  LayoutGrid,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  X,
+  ZoomIn,
+} from 'lucide-react'
+import {
+  byOrder,
+  compare,
+  display,
+  emptyRecord,
+  kinds,
+  matches,
+  move,
+  normalize,
+  stats,
+  statuses,
+  type Card,
+  type Filters,
+  type Status,
+} from './model'
+import { Arrows, Confirm, Empty, IconBtn, Modal, Pick, Picture, pages, useApp } from './ui'
+import { BulkForm, CardForm, FilterFields, RecordForm } from './forms'
+
+const icons = { 已收藏: Check, 心願清單: Heart, 收集中: Clock3, 未收藏: CircleDashed }
+export function StatusIcon({ status }: { status: Status }) {
+  const Icon = icons[status]
+  return (
+    <span className="status" data-s={status}>
+      <Icon
+        fill={status === '心願清單' ? 'currentColor' : 'none'}
+        strokeWidth={status === '已收藏' ? 3.4 : 2.4}
+      />
+    </span>
+  )
+}
+function useDelete() {
+  const { data, save, show } = useApp()
+  return (cards: Card[], after: () => void) =>
+    show(
+      <Confirm
+        danger
+        title="刪除小卡"
+        ok="確認刪除"
+        action={async () => {
+          const keys = new Set(cards.map((c) => c.id))
+          const records = { ...data.records }
+          for (const id of keys) delete records[id]
+          if (
+            await save({ ...data, records, cards: data.cards.filter((c) => !keys.has(c.id)) }, '小卡已刪除')
+          )
+            after()
+        }}
+      >
+        確定要刪除 {cards.length} 張小卡、相關圖片和收藏紀錄嗎？此操作無法復原。
+      </Confirm>,
+    )
+}
+export function CardTile({
+  card: c,
+  select,
+  selected,
+  order,
+}: {
+  card: Card
+  select?: () => void
+  selected?: boolean
+  order?: { i: number; total: number; onMove: (by: number) => void }
+}) {
+  const { idx, data, show } = useApp()
+  const b = idx.get(c.batch)!
+  const title = idx.title(c)
+  const status = data.records[c.id]?.status || '未收藏'
+  const open = select || (() => show(<CardDetail id={c.id} />))
+  const name = idx.people(c)
+  return (
+    <article className={'tile ' + (selected ? 'selected' : '')}>
+      <div className="face">
+        <button className="open-card" onClick={open} aria-label={name + ' ' + title}>
+          <Picture photo={c.front} alt={name} />
+        </button>
+        {select ? (
+          <button
+            className={'tick ' + (selected ? 'on' : '')}
+            onClick={select}
+            aria-label={selected ? '取消選取' : '選取小卡'}
+          >
+            {selected && <Check />}
+          </button>
+        ) : (
+          !data.settings.pure && (
+            <button
+              title={status + ' · 修改收藏紀錄'}
+              aria-label={name + ' ' + status}
+              className="quick-status"
+              onClick={() => show(<RecordForm card={c} />)}
+            >
+              <StatusIcon status={status} />
+            </button>
+          )
+        )}
+      </div>
+      {!data.settings.pure && (
+        <button className="caption" onClick={open} title={title}>
+          <div>
+            <strong>{name}</strong>
+            <span>{idx.name(b.group)}</span>
+          </div>
+          <small>{title}</small>
+        </button>
+      )}
+      {order && <Arrows {...order} />}
+    </article>
+  )
+}
+function CardDetail({ id }: { id: string }) {
+  const { data, idx, show, go, close } = useApp()
+  const remove = useDelete()
+  const [back, flip] = useState(false)
+  const c = data.cards.find((x) => x.id === id)
+  if (!c) return null
+  const b = idx.get(c.batch)!
+  const r = data.records[id] || emptyRecord()
+  const photo = back && c.back ? c.back : c.front
+  const fields = [
+    ['團體', idx.name(b.group)],
+    ['成員', idx.people(c)],
+    ['系列', idx.name(b.series)],
+    ['通路', idx.name(b.channel)],
+    ['卡類', idx.name(b.type)],
+    ...idx
+      .fields(b)
+      .filter((f) => f.visible)
+      .map((f) => [f.name, f.type === 'multi' ? display(c.values[f.id]) : c.values[f.id]]),
+    ['主要卡名', c.main],
+    ['其他卡名', c.names.filter((n) => n !== c.main).join('、')],
+    ['小卡備註', c.notes],
+  ]
+  return (
+    <Modal
+      wide
+      title="小卡詳情"
+      extra={
+        <>
+          <IconBtn title="刪除小卡" className="red" onClick={() => remove([c], () => close())}>
+            <Trash2 />
+          </IconBtn>
+          <div className="spacer" />
+          <button className="btn" onClick={() => show(<CardForm initial={c} copy />)}>
+            <Copy />
+            複製
+          </button>
+          <button className="btn primary" onClick={() => show(<CardForm initial={c} />)}>
+            <Pencil />
+            編輯小卡
+          </button>
+        </>
+      }
+    >
+      <div className="card-form detail">
+        <div className="stack photo-column">
+          <button
+            className="lightbox"
+            aria-label="放大圖片"
+            onClick={() =>
+              show(
+                <Modal title="放大圖片" wide>
+                  <Picture full photo={photo} className="enlarge" />
+                </Modal>,
+              )
+            }
+          >
+            <Picture full photo={photo} key={photo?.key} alt={idx.people(c)} />
+            <ZoomIn />
+          </button>
+          {c.back && (
+            <button className="btn" onClick={() => flip(!back)}>
+              <ArrowLeftRight />
+              {back ? '查看正面' : '查看背面'}
+            </button>
+          )}
+        </div>
+        <div className="stack">
+          <h2>{idx.title(c)}</h2>
+          <div className="panel stack">
+            <button className="row" onClick={() => show(<RecordForm card={c} />)}>
+              <StatusIcon status={r.status} />
+              <strong>{r.status}</strong>
+              <span>持有 {r.qty} 張</span>
+              <div className="spacer" />
+              <Pencil size={16} />
+            </button>
+            {(r.date || r.price || r.notes) && (
+              <small>{[r.date, r.price && '入手價格 ' + r.price, r.notes].filter(Boolean).join(' · ')}</small>
+            )}
+          </div>
+          <dl>
+            {fields
+              .filter(([, v]) => v)
+              .map(([k, v], i) => (
+                <div key={i}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+          </dl>
+          <button className="batch-link" onClick={() => go('cards', { batch: c.batch })}>
+            <span>
+              同批次小卡<b>{idx.label(b)}</b>
+            </span>
+            <ChevronRight />
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+const sorts = ['最新新增', '最早新增', '發行日期', '團體', '成員', '系列', '批次', '自訂順序']
+export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; init: Filters; q: string }) {
+  const { idx, data, settings, show, save, go } = useApp()
+  const remove = useDelete()
+  const [f, set] = useState<Filters>(init)
+  const [expanded, expand] = useState(false)
+  const [sort, sortBy] = useState(sorts[0])
+  const [limit, more] = useState(60)
+  const [selection, select] = useState<Set<string> | null>(null)
+  const scope = page === 'owned' ? '已收藏' : page === 'wish' ? '心願清單' : f.status
+  const s = data.settings
+  const searchCache = useMemo(() => new WeakMap<Card, string>(), [idx])
+  const all = useMemo(() => {
+    const words = q.trim().split(/\s+/).map(normalize).filter(Boolean)
+    if (!words.length) return data.cards
+    return data.cards.filter((c) => {
+      if (!searchCache.has(c)) searchCache.set(c, idx.search(c))
+      const text = searchCache.get(c)!
+      return words.every((w) => text.includes(w))
+    })
+  }, [data.cards, idx, q, searchCache])
+  const base = useMemo(
+    () => all.filter((c) => matches(idx, c, { ...f, status: '' }, '未收藏')),
+    [idx, all, f],
+  )
+  const filtered = useMemo(() => {
+    const out = base.filter((c) => !scope || (data.records[c.id]?.status || '未收藏') === scope)
+    return out.sort((x, y) => {
+      const a = idx.get(x.batch)!,
+        b = idx.get(y.batch)!
+      switch (sort) {
+        case '最早新增':
+          return x.created - y.created
+        case '發行日期':
+          return compare(idx.get(b.series)?.date || '', idx.get(a.series)?.date || '')
+        case '團體':
+          return compare(idx.name(a.group), idx.name(b.group))
+        case '成員':
+          return compare(idx.people(x), idx.people(y))
+        case '系列':
+          return compare(idx.name(a.series), idx.name(b.series))
+        case '批次':
+          return byOrder(a, b)
+        case '自訂順序':
+          return byOrder(x, y)
+        default:
+          return y.created - x.created
+      }
+    })
+  }, [base, scope, data.records, sort, idx])
+  const chosen = selection ? filtered.filter((c) => selection.has(c.id)) : []
+  const summary = stats(base, data.records)
+  const change = (f: Filters) => {
+    set(f)
+    select(null)
+    more(60)
+  }
+  function reorder(i: number, by: number) {
+    const order = new Map(move(filtered, i, by).map((c, j) => [c.id, filtered[j].order]))
+    void save({
+      ...data,
+      cards: data.cards.map((c) => (order.has(c.id) ? { ...c, order: order.get(c.id)! } : c)),
+    })
+  }
+  const chips = Object.entries(f).filter(([, v]) => v)
+  return (
+    <div className="stack page">
+      <div className="section wrap">
+        <h1>
+          {q ? '搜尋結果' : pages[page]}
+          <small>{filtered.length} 張</small>
+        </h1>
+        <button className="btn" onClick={() => select(selection ? null : new Set())}>
+          <CheckCheck />
+          {selection ? '結束選取' : '批次操作'}
+        </button>
+      </div>
+      <div className="summary panel row wrap">
+        <b>
+          已收藏 {summary.owned} / {summary.total} 張
+        </b>
+        <progress value={summary.percent} max="100" />
+        <strong>{summary.percent}%</strong>
+        <small>共持有 {summary.qty} 張</small>
+      </div>
+      <div className="row wrap toolbar">
+        <button className={'btn ' + (expanded ? 'soft' : '')} onClick={() => expand(!expanded)}>
+          <SlidersHorizontal />
+          篩選{chips.length ? ' (' + chips.length + ')' : ''}
+        </button>
+        <div className="row tight sort">
+          <ArrowDownUp size={17} />
+          <Pick compact label="排序方式" options={sorts} value={sort} onChange={sortBy} />
+        </div>
+        <div className="spacer" />
+        <div className="row tight density">
+          {[LayoutGrid, Grid2X2, Grid3X3].map((Icon, i) => (
+            <IconBtn
+              key={i}
+              title={['標準密度', '大圖模式', '緊密排列'][i]}
+              className={s.density === i ? 'active' : ''}
+              onClick={() => settings({ density: i })}
+            >
+              <Icon />
+            </IconBtn>
+          ))}
+          <IconBtn
+            title="純圖片模式"
+            className={s.pure ? 'active' : ''}
+            onClick={() => settings({ pure: !s.pure })}
+          >
+            <Image />
+          </IconBtn>
+        </div>
+      </div>
+      {expanded && (
+        <div className="panel stack">
+          <FilterFields f={f} change={change} />
+          {page === 'cards' && (
+            <Pick
+              label="收藏狀態"
+              options={statuses}
+              value={f.status || ''}
+              onChange={(status) => change({ ...f, status })}
+              clear
+              placeholder="全部狀態"
+            />
+          )}
+        </div>
+      )}
+      {(!!chips.length || q) && (
+        <div className="row wrap">
+          {q && (
+            <button className="pill active" onClick={() => go(page, f)}>
+              {q}
+              <X />
+            </button>
+          )}
+          {chips.map(([k, v]) => (
+            <button key={k} className="pill active" onClick={() => change({ ...f, [k]: '' })}>
+              {k in kinds ? (idx.get(v) ? idx.label(idx.get(v)!) : '無通路') : v}
+              <X />
+            </button>
+          ))}
+          <button className="link" onClick={() => go(page)}>
+            清除全部
+          </button>
+        </div>
+      )}
+      {selection && (
+        <div className="panel row wrap selectbar">
+          <button
+            className="link"
+            onClick={() =>
+              select(new Set(chosen.length === filtered.length ? [] : filtered.map((c) => c.id)))
+            }
+          >
+            {chosen.length === filtered.length ? '取消全選' : '全選'}
+          </button>
+          <b>已選 {chosen.length} 張</b>
+          <div className="spacer" />
+          <button
+            className="btn"
+            disabled={!chosen.length}
+            onClick={() => show(<BulkForm cards={chosen} after={() => select(null)} />)}
+          >
+            修改或移動
+          </button>
+          <IconBtn
+            title="刪除所選"
+            className="red"
+            disabled={!chosen.length}
+            onClick={() => remove(chosen, () => select(null))}
+          >
+            <Trash2 />
+          </IconBtn>
+        </div>
+      )}
+      {filtered.length ? (
+        <div className={'cards density-' + s.density}>
+          {filtered.slice(0, limit).map((c, i) => (
+            <CardTile
+              key={c.id}
+              card={c}
+              selected={selection?.has(c.id)}
+              order={
+                sort === '自訂順序'
+                  ? { i, total: filtered.length, onMove: (by) => reorder(i, by) }
+                  : undefined
+              }
+              select={
+                selection
+                  ? () => {
+                      const next = new Set(selection)
+                      if (next.has(c.id)) next.delete(c.id)
+                      else next.add(c.id)
+                      select(next)
+                    }
+                  : undefined
+              }
+            />
+          ))}
+        </div>
+      ) : (
+        <Empty text="這裡還沒有符合條件的小卡">
+          <button className="btn soft" onClick={() => show(<CardForm batchId={f.batch} />)}>
+            <Plus />
+            新增小卡
+          </button>
+        </Empty>
+      )}
+      {filtered.length > limit && (
+        <button className="btn" onClick={() => more(limit + 60)}>
+          顯示更多小卡
+        </button>
+      )}
+    </div>
+  )
+}

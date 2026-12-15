@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.vercel/
+.env*
+!.env.example
+.DS_Store
+*.log
+test-results/
+playwright-report/
+.work/
+prd.txt
+Pocalume-*.zip
