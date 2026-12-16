@@ -1,17 +1,28 @@
 import { openDB, type DBSchema } from 'idb'
 import { blank, type Library, type Photo } from './model'
 import { cleanLegacyLibrary } from './migration'
+import type { CloudLibrary } from './cloud'
 export type Media = { original: Blob; full: Blob; thumb: Blob }
 interface DB extends DBSchema {
   state: { key: string; value: { version: number; schema?: number; lib: Library } }
   media: { key: string; value: Media }
 }
-const db = openDB<DB>('pocalume', 1, {
-  upgrade(d) {
-    d.createObjectStore('state')
-    d.createObjectStore('media')
-  },
-})
+const localDatabase = () =>
+  openDB<DB>('pocalume', 1, {
+    upgrade(d) {
+      d.createObjectStore('state')
+      d.createObjectStore('media')
+    },
+  })
+let database: ReturnType<typeof localDatabase> | undefined
+function local() {
+  return (database ??= localDatabase())
+}
+let cloud: CloudLibrary | undefined
+export function connect(store: CloudLibrary) {
+  cloud = store
+  discard()
+}
 let version = 0
 const pending = new Map<string, Media>()
 export function stage(key: string, m: Media) {
@@ -20,10 +31,42 @@ export function stage(key: string, m: Media) {
 export function discard() {
   pending.clear()
 }
-export async function media(key: string) {
-  const item = pending.get(key) || (await (await db).get('media', key))
+export async function localMedia(key: string) {
+  const item = await (await local()).get('media', key)
   if (!item) throw Error('找不到圖片')
   return item
+}
+export async function imageBlob(key: string, part: keyof Media) {
+  const file = pending.get(key)
+  if (file) return file[part]
+  if (cloud) return cloud.image(key, part)
+  return (await localMedia(key))[part]
+}
+export async function media(key: string): Promise<Media> {
+  if (!cloud) return localMedia(key)
+  const [original, full, thumb] = await Promise.all([
+    cloud.image(key, 'original'),
+    cloud.image(key, 'full'),
+    cloud.image(key, 'thumb'),
+  ])
+  return { original, full, thumb }
+}
+// The pre-cloud database stays intact until its owner chooses to remove it.
+export async function localCopy() {
+  const entry = await (await local()).get('state', 'main')
+  if (!entry) return
+  const lib = entry.schema === 2 ? entry.lib : cleanLegacyLibrary(entry.lib)
+  if (
+    lib.cards.length ||
+    lib.entities.length ||
+    JSON.stringify(lib.settings) !== JSON.stringify(blank().settings)
+  )
+    return lib
+}
+export async function localImages(lib: Library) {
+  const images = new Map<string, Media>()
+  for (const key of photos(lib)) images.set(key, await localMedia(key))
+  return images
 }
 export function photos(lib: Library) {
   const all = [
@@ -34,7 +77,7 @@ export function photos(lib: Library) {
   return new Set(all.filter((p): p is Photo => !!p).map((p) => p.key))
 }
 export async function loadLibrary() {
-  const d = await db
+  const d = await local()
   const entry = await d.get('state', 'main')
   if (entry) {
     version = entry.version
@@ -49,7 +92,12 @@ export async function loadLibrary() {
 }
 // Save metadata and new blobs in one transaction. Stale tabs cannot overwrite newer data.
 export async function saveLibrary(lib: Library, old?: Library, imported?: Map<string, Media>) {
-  const d = await db
+  if (cloud) {
+    await cloud.save(lib, old, pending, imported)
+    photos(lib).forEach((k) => pending.delete(k))
+    return
+  }
+  const d = await local()
   const keys = photos(lib)
   const previous = old ? photos(old) : new Set<string>()
   const tx = d.transaction(['media', 'state'], 'readwrite')

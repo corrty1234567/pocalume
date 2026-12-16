@@ -1,0 +1,73 @@
+.account-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: radial-gradient(ellipse at 50% 18%, #e9e1ff, transparent 70%), var(--bg);
+}
+.account-card {
+  width: min(100%, 430px);
+  padding: clamp(24px, 5vw, 42px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 55px #39237912;
+  border-radius: 25px;
+  gap: 24px;
+}
+.account-card .brand,
+.account-card h1,
+.account-card small {
+  justify-content: center;
+}
+.account-card h1 {
+  font-size: 23px;
+  margin-bottom: 8px;
+}
+.account-card p,
+.account-card small {
+  text-align: center;
+}
+.account-card .btn {
+  min-height: 48px;
+}
+.account-card .sign-in {
+  background: white;
+  color: #1f1f1f;
+  border: 1px solid #747775;
+  border-radius: 24px;
+  gap: 10px;
+  font-weight: 550;
+}
+.account-card .sign-in:hover {
+  box-shadow: 0 3px 10px #3526531f;
+}
+.account-card small svg {
+  width: 16px;
+}
+.sync-note {
+  font-size: 13px;
+  color: var(--muted);
+}
+.sync-note svg {
+  width: 17px;
+}
+.sync-warn {
+  color: var(--red);
+}
+.import-note {
+  margin-bottom: 18px;
+}
+.cloud-account {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 880px) {
+  .sync-note span {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .sync-note {
+    display: none;
+  }
+}

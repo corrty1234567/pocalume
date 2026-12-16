@@ -241,8 +241,8 @@ export function SeriesPage({ series }: { series?: Entity }) {
   )
   if (!series)
     return (
-      <Empty text="這個瀏覽器裡找不到此系列">
-        <p>請確認網址，或在原本儲存收藏的瀏覽器開啟。</p>
+      <Empty text="圖鑑裡找不到此系列">
+        <p>請確認系列網址與目前使用的帳號。</p>
         {back}
       </Empty>
     )

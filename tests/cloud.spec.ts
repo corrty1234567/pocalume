@@ -1,0 +1,225 @@
+import { test, expect, type Page } from '@playwright/test'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { fixture } from './fixtures'
+import type { Library } from '../src/model'
+
+const baseURL = 'http://127.0.0.1:4182'
+test.use({ baseURL })
+
+// Local stand-in for Auth, PostgREST and private Storage. Run the real
+// browser SDK and HTTP multipart uploads without external accounts.
+function mockCloud() {
+  const user = {
+    id: '00000000-0000-4000-a000-000000000001',
+    email: 'one@example.invalid',
+    app_metadata: { provider: 'google' },
+    user_metadata: {},
+    aud: 'authenticated',
+  }
+  const state = {
+    record: null as null | { revision: number; library: Library },
+    files: new Map<string, Blob>(),
+    failUpload: false,
+    gets: [] as string[],
+  }
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url!, baseURL)
+    const path = url.pathname
+    res.setHeader('Access-Control-Allow-Origin', baseURL)
+    res.setHeader('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] || '*')
+    res.setHeader('Access-Control-Allow-Methods', 'POST,GET,OPTIONS,PATCH,DELETE')
+    res.setHeader('Content-Type', 'application/json')
+    const send = (data: unknown, status = 200) => {
+      res.statusCode = status
+      res.end(JSON.stringify(data))
+    }
+    if (req.method === 'OPTIONS') return send(null, 204)
+    if (path === '/auth/v1/authorize') {
+      if (url.searchParams.get('provider') !== 'google' || !url.searchParams.has('code_challenge'))
+        return send({}, 400)
+      res.writeHead(302, { Location: baseURL + '/?code=test-code' })
+      return res.end()
+    }
+    if (path === '/auth/v1/token')
+      return send({
+        access_token: 'test-token',
+        refresh_token: 'test-refresh',
+        token_type: 'bearer',
+        expires_in: 3600,
+        user,
+      })
+    if (req.headers.authorization !== 'Bearer test-token') return send({ message: 'not signed in' }, 401)
+    if (path === '/auth/v1/user') return send(user)
+    if (path === '/auth/v1/logout') return send(null, 204)
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(chunk)
+    const body = Buffer.concat(chunks)
+    const json = () => JSON.parse(body.toString())
+    if (path === '/rest/v1/pocalume_libraries') {
+      if (req.method === 'GET') {
+        const row = state.record
+        return send(
+          row ? [url.searchParams.get('select') === 'revision' ? { revision: row.revision } : row] : [],
+        )
+      }
+      if (req.method === 'POST' && state.record) return send({ code: '23505' }, 409)
+      if (req.method === 'PATCH' && url.searchParams.get('revision') !== 'eq.' + state.record?.revision)
+        return send([])
+      const row = json()
+      if (row.user_id !== user.id) return send({}, 403)
+      state.record = row
+      return send([{ revision: row.revision }])
+    }
+    if (path.startsWith('/storage/v1/object/')) {
+      const key = path.replace(/^\/storage\/v1\/object\/(authenticated\/)?pocalume\/?/, '')
+      if (req.method === 'DELETE') {
+        for (const name of json().prefixes) state.files.delete(name)
+        return send([])
+      }
+      if (!key.startsWith(user.id + '/')) return send({}, 403)
+      if (req.method === 'POST') {
+        if (state.failUpload && key.endsWith('/full')) return send({ message: 'quota' }, 413)
+        const form = await new Response(body, {
+          headers: { 'content-type': req.headers['content-type']! },
+        }).formData()
+        const file = form.get('')
+        if (!(file instanceof Blob) || !file.size) return send({}, 400)
+        state.files.set(key, file)
+        return send({ Key: key })
+      }
+      const file = state.files.get(key)
+      if (!file) return send({}, 404)
+      state.gets.push(key)
+      res.setHeader('Content-Type', file.type)
+      return res.end(Buffer.from(await file.arrayBuffer()))
+    }
+    send({}, 404)
+  })
+  return { server, state }
+}
+
+async function localLibrary(page: Page) {
+  await page.evaluate(async (lib) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('pocalume', 1)
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore('state')
+        req.result.createObjectStore('media')
+      }
+      req.onerror = () => reject(req.error)
+      req.onsuccess = () => resolve(req.result)
+    })
+    const blob = await (await fetch('/mark.svg')).blob()
+    const tx = db.transaction(['state', 'media'], 'readwrite')
+    tx.objectStore('state').put({ schema: 2, version: 1, lib }, 'main')
+    for (const key of ['front', 'back'])
+      tx.objectStore('media').put({ thumb: blob, full: blob, original: blob }, key)
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error)
+    })
+    db.close()
+  }, fixture())
+}
+
+test('private sign-in, local migration, photo uploads, sync, stale edits and sign-out', async ({
+  page,
+  browser,
+}) => {
+  const { server, state } = mockCloud()
+  server.listen(4183, '127.0.0.1')
+  await once(server, 'listening')
+  const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } })
+  const errors: string[] = []
+  for (const device of [page, phone]) device.on('pageerror', (e) => errors.push(e.message))
+  const login = (device: Page) => device.getByRole('button', { name: '使用 Google 登入' })
+  const alerts: string[] = []
+  page.on('dialog', async (d) => {
+    alerts.push(d.message())
+    await d.accept()
+  })
+  try {
+    await page.goto('/')
+    await expect(login(page)).toBeVisible()
+    await page.screenshot({ path: 'test-results/sign-in.png' })
+    await localLibrary(page)
+    await login(page).click()
+    await expect(page.getByText('找到舊版本機圖鑑')).toBeVisible()
+    expect(state.record).toBeNull()
+    expect(state.files.size).toBe(0)
+    const upload = async () => {
+      await page.getByRole('button', { name: '匯入雲端' }).click()
+      await expect(page.locator('dialog')).toContainText('one@example.invalid')
+      await page.getByRole('button', { name: '確認匯入' }).click()
+    }
+    state.failUpload = true
+    await upload()
+    await expect.poll(() => alerts.length).toBe(1)
+    expect(alerts[0]).toContain('圖片未上傳完成')
+    expect(state.files.size).toBe(0)
+    expect(state.record).toBeNull()
+    state.failUpload = false
+    await upload()
+    await expect(page.locator('article')).toHaveCount(4)
+    expect(state.files.size).toBe(6)
+    expect(state.record?.revision).toBe(1)
+    await phone.goto('/series/group_a/series_a')
+    await expect(login(phone)).toBeVisible()
+    await phone.screenshot({ path: 'test-results/sign-in-mobile.png' })
+    await login(phone).click()
+    await expect(phone.locator('.series-detail article img')).toHaveCount(2)
+    expect(state.gets.every((path) => path.endsWith('/thumb'))).toBeTruthy()
+    await phone.locator('.open-card').first().click()
+    await expect(phone.locator('dialog .lightbox img')).toBeVisible()
+    await phone.getByRole('button', { name: '關閉', exact: true }).click()
+    expect(state.gets.some((path) => path.endsWith('/full'))).toBeTruthy()
+    await page.getByRole('button', { name: '切換深色模式' }).click()
+    await expect.poll(() => state.record?.revision).toBe(2)
+    await phone.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(phone.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await phone.reload()
+    await expect(phone.locator('article')).toHaveCount(2)
+    await page.getByRole('button', { name: '新增小卡' }).click()
+    await page.getByRole('button', { name: '新增卡類' }).click()
+    await page.getByLabel('卡類名稱').fill('未送出的修改')
+    await phone.getByRole('button', { name: '切換淺色模式' }).click()
+    await expect.poll(() => state.record?.revision).toBe(3)
+    await page.locator('dialog').last().getByRole('button', { name: '儲存', exact: true }).click()
+    await expect.poll(() => alerts.length).toBe(2)
+    expect(alerts[1]).toContain('其他裝置已更新')
+    expect(state.record?.revision).toBe(3)
+    await page.reload()
+    await expect(page.locator('article')).toHaveCount(4)
+    await expect(page.getByText('找到舊版本機圖鑑')).toHaveCount(0)
+    await page.getByRole('link', { name: '網站設定' }).click()
+    await page.getByLabel('個人頭像').setInputFiles('public/lumi.svg')
+    await page.getByRole('button', { name: '套用裁切' }).click()
+    await expect.poll(() => state.files.size).toBe(9)
+    await expect(page.locator('.account img')).toHaveAttribute('src', /^blob:/)
+    await phone.reload()
+    await expect(phone.locator('.account img')).toHaveAttribute('src', /^blob:/)
+    await page.getByRole('button', { name: '移除個人頭像' }).click()
+    await expect.poll(() => state.files.size).toBe(6)
+    const originalPaths = Array.from(state.files.keys())
+    const backup = page.waitForEvent('download')
+    await page.getByRole('button', { name: '匯出備份', exact: true }).click()
+    await page.getByLabel('匯入備份').setInputFiles(await (await backup).path())
+    await expect(page.locator('dialog')).toContainText('所有裝置')
+    await page.getByRole('button', { name: '覆蓋並還原' }).click()
+    await expect(page.locator('article .open-card img')).toHaveCount(4)
+    expect(state.files.size).toBe(6)
+    expect(originalPaths.some((key) => state.files.has(key))).toBeFalsy()
+    await phone.reload()
+    await expect(phone.locator('.series-detail article img')).toHaveCount(2)
+    await page.getByRole('button', { name: '個人選單' }).click()
+    await page.getByRole('button', { name: '登出' }).click()
+    await expect(login(page)).toBeVisible()
+    await expect(page.locator('article')).toHaveCount(0)
+    expect(errors).toEqual([])
+  } finally {
+    await phone.close()
+    server.closeAllConnections()
+    server.close()
+  }
+})

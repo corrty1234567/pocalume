@@ -1,9 +1,103 @@
 import { useEffect, useState } from 'react'
-import { Download, Moon, Sun, Upload } from 'lucide-react'
+import { Cloud, Download, LogOut, Moon, Sun, Upload } from 'lucide-react'
 import { Confirm, Input, Section, useApp } from './ui'
 import { ImageField } from './images'
+import { localCopy, localImages, localMedia } from './storage'
+import type { Library } from './model'
+import { validate } from './validation'
+
+export function LocalImport({ prompt = false }: { prompt?: boolean }) {
+  const { cloud, data, show, save, go, toast, busy } = useApp()
+  const [copy, found] = useState<Library>()
+  const [working, wait] = useState(false)
+  const [dismissed, dismiss] = useState(false)
+  const marker = 'pocalume-import-owner'
+  useEffect(() => {
+    if (!cloud) return
+    let active = true
+    void (async () => {
+      const owner = localStorage.getItem(marker)
+      if (owner && (owner !== cloud.user.id || prompt)) return
+      const local = await localCopy()
+      if (active && local) found(validate(local))
+    })().catch(() => {
+      if (active && !prompt) toast('無法讀取舊版本機資料。')
+    })
+    return () => {
+      active = false
+    }
+  }, [cloud, prompt])
+  if (!copy || !cloud || dismissed) return null
+  const canCopy = !data.entities.length && !data.cards.length
+  async function migrate(lib: Library) {
+    if (!cloud) return
+    wait(true)
+    try {
+      const images = await localImages(lib)
+      if (await save(lib, '已匯入雲端，原本的本機資料仍保留。', images)) {
+        localStorage.setItem(marker, cloud.user.id)
+        go('home')
+      }
+    } catch {
+      toast('無法完整讀取本機圖片，請檢查原圖與備份。')
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <section className="panel stack import-note">
+      <h2>找到舊版本機圖鑑</h2>
+      <p>
+        這個瀏覽器有 {copy.cards.length} 張小卡、{copy.entities.length} 筆基礎資料。
+        {canCopy
+          ? '確認是你的資料後，即可複製到目前帳號。'
+          : '雲端已有資料。如需改用舊版圖鑑，請先分別備份，再匯入要保留的 ZIP。'}
+      </p>
+      <div className="row wrap">
+        {canCopy && (
+          <button
+            className="btn primary"
+            disabled={busy || working}
+            onClick={() =>
+              show(
+                <Confirm title="匯入本機圖鑑" ok="確認匯入" action={() => void migrate(copy)}>
+                  將小卡、照片、收藏紀錄與設定上傳至 {cloud.user.email}{' '}
+                  的私人圖鑑。此操作會套用本機設定，保留原裝置上的舊資料。請確認這是你的帳號。
+                </Confirm>,
+              )
+            }
+          >
+            <Cloud />
+            {busy || working ? '匯入中…' : '匯入雲端'}
+          </button>
+        )}
+        <button
+          className="btn"
+          disabled={busy || working}
+          onClick={async () => {
+            wait(true)
+            try {
+              await (await import('./backup')).exportData(copy, localMedia)
+            } catch {
+              toast('無法匯出本機備份，請確認圖片完整。')
+            } finally {
+              wait(false)
+            }
+          }}
+        >
+          匯出本機備份
+        </button>
+        {prompt && (
+          <button className="link" disabled={busy || working} onClick={() => dismiss(true)}>
+            稍後再說
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
 export function Backup() {
-  const { data, save, show, toast, go } = useApp()
+  const { data, save, show, toast, go, cloud } = useApp()
   const [busy, wait] = useState(false)
   async function backup(file?: File) {
     wait(true)
@@ -24,8 +118,8 @@ export function Backup() {
             if (await save(checked, '備份已還原', images)) go('home')
           }}
         >
-          備份包含 {checked.cards.length} 張小卡和 {checked.entities.length}{' '}
-          筆基礎資料。還原會覆蓋此瀏覽器的圖鑑、圖片和設定，建議先匯出現有備份。
+          備份包含 {checked.cards.length} 張小卡和 {checked.entities.length} 筆基礎資料。還原會覆蓋
+          {cloud ? '目前帳號在所有裝置上' : '此瀏覽器'}的圖鑑、圖片和設定，建議先匯出現有備份。
         </Confirm>,
       )
     } catch {
@@ -63,16 +157,39 @@ export function Backup() {
   )
 }
 export function SettingsPage() {
-  const { data, settings, save, toast } = useApp()
+  const { data, settings, save, toast, cloud, signOut, busy } = useApp()
   const s = data.settings
   const [name, set] = useState(s.nickname)
   const [size, estimate] = useState('')
   useEffect(() => {
-    navigator.storage?.estimate().then((v) => estimate(((v.usage || 0) / 1024 / 1024).toFixed(1) + ' MB'))
-  }, [data])
+    if (!cloud)
+      navigator.storage?.estimate().then((v) => estimate(((v.usage || 0) / 1024 / 1024).toFixed(1) + ' MB'))
+  }, [data, cloud])
   return (
     <div className="page stack settings-page">
       <h1>網站設定</h1>
+      {cloud && (
+        <>
+          <section className="panel stack">
+            <h2>
+              <Cloud />
+              私人雲端圖鑑
+            </h2>
+            <div className="row wrap">
+              <strong className="grow cloud-account">{cloud.user.email}</strong>
+              <button disabled={busy} className="btn" onClick={signOut}>
+                <LogOut />
+                登出
+              </button>
+            </div>
+            <p>
+              每次儲存都會同步到此帳號。用同一個 Google
+              帳號登入其他裝置即可繼續收藏。請在網路連線正常時編輯，並定期下載備份。
+            </p>
+          </section>
+          <LocalImport />
+        </>
+      )}
       <section className="panel stack">
         <Section title="個人設定" />
         <div className="row wrap">
@@ -95,26 +212,26 @@ export function SettingsPage() {
           </button>
         </div>
       </section>
-      <section className="panel stack">
-        <h2>本機儲存空間 {size && <small>已使用 {size}</small>}</h2>
-        <p>
-          圖鑑只儲存在此網址與瀏覽器，不會自動同步至其他裝置。清除網站資料、切換網址或使用無痕模式，都可能讓你無法取用收藏。請定期備份。
-        </p>
-        {navigator.storage?.persist && (
-          <button
-            className="btn"
-            onClick={async () =>
-              toast(
-                (await navigator.storage.persist())
-                  ? '瀏覽器已允許持久儲存'
-                  : '瀏覽器尚未允許，請定期匯出備份',
-              )
-            }
-          >
-            申請保留本機資料
-          </button>
-        )}
-      </section>
+      {!cloud && (
+        <section className="panel stack">
+          <h2>本機預覽 {size && <small>已使用 {size}</small>}</h2>
+          <p>開發環境尚未設定 Supabase，這裡的變更只會存到本機。請依 README 設定雲端登入與同步。</p>
+          {navigator.storage?.persist && (
+            <button
+              className="btn"
+              onClick={async () =>
+                toast(
+                  (await navigator.storage.persist())
+                    ? '瀏覽器已允許持久儲存'
+                    : '瀏覽器尚未允許，請定期匯出備份',
+                )
+              }
+            >
+              申請保留本機資料
+            </button>
+          )}
+        </section>
+      )}
       <Backup />
     </div>
   )

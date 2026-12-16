@@ -19,11 +19,14 @@ import {
   type Settings,
   type Photo,
 } from './model'
-import { media, type Media } from './storage'
+import { imageBlob, type Media } from './storage'
+import type { CloudLibrary } from './cloud'
 import type { Page } from './routes'
 export { pages, type Page } from './routes'
 
 type AppContext = {
+  cloud?: CloudLibrary
+  signOut: () => void
   data: Library
   idx: Index
   busy: boolean
@@ -293,10 +296,10 @@ export function Picture({
     if (!key) return
     let alive = true,
       url = ''
-    media(key)
-      .then((m) => {
+    imageBlob(key, full ? 'full' : 'thumb')
+      .then((blob) => {
         if (alive) {
-          url = URL.createObjectURL(full ? m.full : m.thumb)
+          url = URL.createObjectURL(blob)
           setImg({ key, url })
         }
       })

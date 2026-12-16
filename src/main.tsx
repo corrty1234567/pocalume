@@ -6,11 +6,14 @@ import {
   BookHeart,
   Check,
   ChevronDown,
+  Cloud,
+  CloudOff,
   CircleUserRound,
   Database,
   Heart,
   House,
   LayoutGrid,
+  LogOut,
   Menu,
   Moon,
   PanelLeftClose,
@@ -25,13 +28,15 @@ import '@fontsource-variable/nunito'
 import '@fontsource-variable/noto-sans-tc'
 import './style.css'
 import { makeIndex, type Filters, type Library, type Settings as Preferences } from './model'
-import { discard, loadLibrary, saveLibrary, type Media } from './storage'
+import { discard, saveLibrary, type Media } from './storage'
+import { Start } from './account'
+import type { CloudLibrary } from './cloud'
 import { Context, GroupIcon, IconBtn, Picture, pages, type Page } from './ui'
 import { Browse, Home, Pins, SeriesPage } from './browse'
 import { makeRoutes } from './routes'
 import { CardForm } from './forms'
 import { Gallery } from './gallery'
-import { SettingsPage } from './settings'
+import { LocalImport, SettingsPage } from './settings'
 
 const routes = {
   home: House,
@@ -43,7 +48,7 @@ const routes = {
   manage: Database,
   settings: Settings,
 }
-function App({ initial }: { initial: Library }) {
+function App({ initial, cloud }: { initial: Library; cloud?: CloudLibrary }) {
   const [data, set] = useState(initial)
   const idx = useMemo(() => makeIndex(data.entities), [data.entities])
   const { href, read } = useMemo(() => makeRoutes(data.entities), [data.entities])
@@ -56,6 +61,7 @@ function App({ initial }: { initial: Library }) {
   const [mobile, toggle] = useState(false)
   const [profile, open] = useState(false)
   const [busy, wait] = useState(false)
+  const [sync, report] = useState<'online' | 'offline' | 'newer'>('online')
   const [message, say] = useState('')
   const search = useRef<HTMLInputElement>(null)
   const account = useRef<HTMLDivElement>(null)
@@ -68,15 +74,21 @@ function App({ initial }: { initial: Library }) {
     timer.current = window.setTimeout(() => say(''), 3600)
   }
   async function save(next: Library, msg?: string, imported?: Map<string, Media>) {
-    if (writing.current) return false
+    if (writing.current) {
+      toast('上一筆變更仍在儲存，請稍候再試。')
+      return false
+    }
     writing.current = true
     wait(true)
     try {
       await saveLibrary(next, data, imported)
       set(next)
-      if (msg) toast(msg)
+      report('online')
+      if (cloud?.cleanupFailed) toast('圖鑑已更新，部分舊圖片未能清理。')
+      else if (msg) toast(msg)
       return true
     } catch (err) {
+      if (cloud) report('offline')
       window.alert(
         (err as Error).name === 'QuotaExceededError'
           ? '儲存空間不足，請匯出備份並釋出空間再試。'
@@ -88,6 +100,70 @@ function App({ initial }: { initial: Library }) {
       wait(false)
     }
   }
+  async function signOut() {
+    if (!cloud || writing.current) return
+    try {
+      await cloud.signOut()
+    } catch {
+      toast('無法完成登出，請重新整理確認。')
+    }
+  }
+  useEffect(() => {
+    if (!busy || !cloud) return
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [busy, cloud])
+  useEffect(() => {
+    if (!cloud) return
+    const store = cloud
+    let active = true
+    let checking = false
+    async function check() {
+      if (!active || checking || writing.current || document.hidden) return
+      checking = true
+      const version = store.revision
+      const canApply = () => active && !writing.current && store.revision === version
+      try {
+        const changed = await store.changed()
+        if (!canApply()) return
+        if (!changed) {
+          report('online')
+          return
+        }
+        // Keep form drafts intact. A stale save also fails at the database.
+        if (modals.length || page === 'settings') {
+          report('newer')
+          return
+        }
+        const updated = await store.read()
+        if (!canApply()) return
+        set(store.accept(updated))
+        routeTo(makeRoutes(updated.library.entities).read(location))
+        report('online')
+        toast('已同步其他裝置的變更')
+      } catch {
+        if (canApply()) report('offline')
+      } finally {
+        checking = false
+      }
+    }
+    const timer = window.setInterval(check, 30000)
+    window.addEventListener('focus', check)
+    window.addEventListener('online', check)
+    document.addEventListener('visibilitychange', check)
+    if (sync === 'newer' && !modals.length && page !== 'settings') void check()
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', check)
+      window.removeEventListener('online', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [cloud, modals.length, page, sync])
   function settings(p: Partial<Preferences>) {
     void save({ ...data, settings: { ...s, ...p } })
   }
@@ -192,7 +268,9 @@ function App({ initial }: { initial: Library }) {
   )
   const lastDialog = document.querySelectorAll('dialog[open]')
   return (
-    <Context.Provider value={{ data, idx, busy, save, go, href, show, close, settings, toast }}>
+    <Context.Provider
+      value={{ cloud, signOut, data, idx, busy, save, go, href, show, close, settings, toast }}
+    >
       {mobile && <button className="scrim" aria-label="關閉選單" onClick={() => toggle(false)} />}
       <aside className={mobile ? 'shown' : ''}>
         <div className="brand-row">
@@ -265,6 +343,20 @@ function App({ initial }: { initial: Library }) {
               )}
             </div>
             <div className="spacer" />
+            {cloud && (
+              <div className="row tight sync-note" role="status">
+                {sync === 'offline' ? <CloudOff /> : <Cloud />}
+                <span>
+                  {busy
+                    ? '儲存中…'
+                    : sync === 'offline'
+                      ? '連線異常'
+                      : sync === 'newer'
+                        ? '有新版本'
+                        : '雲端已連線'}
+                </span>
+              </div>
+            )}
             <IconBtn
               className="theme"
               title={'切換' + (s.dark ? '淺色' : '深色') + '模式'}
@@ -296,11 +388,30 @@ function App({ initial }: { initial: Library }) {
                     <Database />
                     管理與備份
                   </button>
+                  {cloud && (
+                    <button disabled={busy} onClick={signOut}>
+                      <LogOut />
+                      登出
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           </header>
           <div className="content" key={revision}>
+            {cloud && sync !== 'online' && (
+              <div className="panel row wrap import-note" role="status">
+                <span className="grow sync-warn">
+                  {sync === 'newer'
+                    ? '另一台裝置已更新，請先保留尚未儲存的內容。'
+                    : '無法確認雲端同步，請檢查網路。'}
+                </span>
+                <button className="btn" disabled={busy} onClick={() => location.reload()}>
+                  重新載入
+                </button>
+              </div>
+            )}
+            {cloud && page === 'home' && !cloud.revision && <LocalImport prompt />}
             {page === 'home' ? (
               <Home />
             ) : page === 'cards' || page === 'wish' || page === 'owned' ? (
@@ -327,17 +438,6 @@ function App({ initial }: { initial: Library }) {
     </Context.Provider>
   )
 }
-const root = createRoot(document.getElementById('root')!)
-loadLibrary()
-  .then((initial) => root.render(<App initial={initial} />))
-  .catch(() =>
-    root.render(
-      <div className="empty">
-        <h2>無法開啟本機圖鑑</h2>
-        <p>請允許瀏覽器儲存網站資料，然後重新整理。</p>
-        <button className="btn primary" onClick={() => location.reload()}>
-          重新整理
-        </button>
-      </div>,
-    ),
-  )
+createRoot(document.getElementById('root')!).render(
+  <Start>{({ library, cloud }) => <App initial={library} cloud={cloud} />}</Start>,
+)

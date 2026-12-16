@@ -12,7 +12,7 @@ import {
   ZoomIn,
 } from 'lucide-react'
 import { uid, type Photo, type Transform } from './model'
-import { media, stage } from './storage'
+import { imageBlob, stage } from './storage'
 import { fresh, frame, ratio } from './crop'
 import { IconBtn, Modal, Picture, useApp } from './ui'
 
@@ -29,7 +29,7 @@ async function decode(blob: Blob) {
     URL.revokeObjectURL(img.src)
   }
 }
-const getOriginal = async (p: Photo) => (await media(p.key)).original
+const getOriginal = (p: Photo) => imageBlob(p.key, 'original')
 function draw(canvas: HTMLCanvasElement, img: Source, t: Transform, width: number) {
   const { x, y, height, scale, a } = frame(img.width, img.height, t, width)
   canvas.width = width
