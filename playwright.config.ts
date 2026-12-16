@@ -24,6 +24,7 @@ export default defineConfig({
       env: {
         VITE_SUPABASE_URL: 'http://127.0.0.1:4183',
         VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_testing',
+        VITE_GOOGLE_CLIENT_ID: '123-test.apps.googleusercontent.com',
       },
       reuseExistingServer: false,
     },

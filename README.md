@@ -39,6 +39,8 @@
 | `VITE_SUPABASE_URL` | Supabase 的 Project URL，形如 `https://你的專案代碼.supabase.co` |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase 的 `sb_publishable_` 開頭的 Publishable key |
 
+建議再加入 **`VITE_GOOGLE_CLIENT_ID`** 啟用 [Google 官方彈窗登入](https://supabase.com/docs/guides/auth/social-login/auth-google)。在 [Google 用戶端](https://console.cloud.google.com/auth/clients) 選取原本的網頁應用程式，複製以 `.apps.googleusercontent.com` 結尾的用戶端 ID。這個 ID 要和 Supabase Google 設定中的 Client ID 一致。Google 的「已授權的 JavaScript 來源」需包含正式站網址。未設定時僅提供網頁跳轉登入。
+
 **任何 VITE_ 變數都會進入公開的網頁程式碼。** Google Client secret 只填入 Supabase 的 Google 設定。切勿將資料庫密碼、`service_role`、`sb_secret_` 或 Google Client secret 寫入上述變數、GitHub 或前端程式碼。
 
 儲存後依下方指令推送新版。若程式碼已經推送，請到 **Deployments → 最新正式部署 → ⋯ → Redeploy**。[Vercel 環境變數](https://vercel.com/docs/environment-variables/managing-environment-variables)會在新部署生效。首次部署時也可以在 Import 頁面直接填入兩個變數。
@@ -59,6 +61,7 @@
 
 | 畫面 | 先檢查的項目 |
 | --- | --- |
+| `flow_state_already_used` | 這次登入轉址已使用。完成上面的 `VITE_GOOGLE_CLIENT_ID` 設定並重新部署，再從首頁使用 Google 彈窗登入。 |
 | 尚未連接雲端圖鑑 | 確認 Vercel 的 Production 有兩個正確變數，並在儲存變數之後重新部署。 |
 | Google 顯示 `redirect_uri_mismatch` | 確認 Google 的 Authorized redirect URIs 與 Supabase 顯示的 Callback URL 逐字相同，結尾為 `/auth/v1/callback`。 |
 | Google 提示無權使用 | 確認 Google 的 Audience、測試者名單與目前登入的信箱。 |
@@ -106,7 +109,7 @@ git push -u origin main
 | Build Command | `npm run build` |
 | Output Directory | `dist` |
 | Node.js | 本機使用 22.15，建議選 22.x |
-| Environment Variables | `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_PUBLISHABLE_KEY` |
+| Environment Variables | `VITE_SUPABASE_URL`、`VITE_SUPABASE_PUBLISHABLE_KEY`，建議另填 `VITE_GOOGLE_CLIENT_ID` |
 
 ## 更新已連接的網站
 

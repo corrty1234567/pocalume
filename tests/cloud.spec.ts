@@ -25,6 +25,7 @@ function mockCloud() {
     gets: [] as string[],
     challenges: new Map<string, string>(),
     exchanges: 0,
+    nonceHash: '',
   }
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, baseURL)
@@ -50,11 +51,20 @@ function mockCloud() {
       state.exchanges++
       let body = ''
       for await (const chunk of req) body += chunk
-      const { auth_code, code_verifier } = JSON.parse(body)
-      const challenge = createHash('sha256').update(code_verifier).digest('base64url')
-      if (state.challenges.get(auth_code) !== challenge)
-        return send({ code: 'bad_code_verifier', message: 'Mismatch' }, 400)
-      state.challenges.delete(auth_code)
+      const { auth_code, code_verifier, provider, id_token, nonce } = JSON.parse(body)
+      if (url.searchParams.get('grant_type') === 'id_token') {
+        if (
+          provider !== 'google' ||
+          id_token !== 'test-google' ||
+          createHash('sha256').update(nonce).digest('hex') !== state.nonceHash
+        )
+          return send({ message: 'Invalid token' }, 400)
+      } else {
+        const challenge = createHash('sha256').update(code_verifier).digest('base64url')
+        if (state.challenges.get(auth_code) !== challenge)
+          return send({ code: 'bad_code_verifier', message: 'Mismatch' }, 400)
+        state.challenges.delete(auth_code)
+      }
       return send({
         access_token: 'test-token',
         refresh_token: 'test-refresh',
@@ -137,6 +147,47 @@ async function localLibrary(page: Page) {
   }, fixture())
 }
 
+const googleScript = 'https://accounts.google.com/gsi/client'
+test('reused callback can recover via Google popup without another redirect', async ({ page }) => {
+  const { server, state } = mockCloud()
+  server.listen(4183, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    await page.route(googleScript, (route) =>
+      route.fulfill({
+        contentType: 'application/javascript',
+        body: `
+      window.google={accounts:{id:{
+        initialize(options){this.config=options},
+        renderButton(host){
+          const button=document.createElement('button')
+          button.textContent='Google popup'
+          button.dataset.hash=this.config.nonce
+          button.onclick=()=>{this.config.callback({credential:'test-google'});this.config.callback({credential:'test-google'})}
+          host.append(button)
+        }
+      }}}
+    `,
+      }),
+    )
+    const failed = '/?error=invalid_request&error_code=flow_state_already_used'
+    await page.goto(failed)
+    await expect(page.getByRole('alert')).toContainText('轉址已經用過')
+    const button = page.getByRole('button', { name: 'Google popup' })
+    state.nonceHash = (await button.getAttribute('data-hash'))!
+    await button.click()
+    await expect(page.locator('.empty')).toBeVisible()
+    await page.goto(failed)
+    await expect(page.locator('.empty')).toBeVisible()
+    await expect(page).toHaveURL(baseURL + '/')
+    expect(state.exchanges).toBe(1)
+    expect(state.challenges.size).toBe(0)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
 test('Google callbacks use the verifier of their own tab and hide sensitive URL data', async ({
   page,
   context,
@@ -145,6 +196,7 @@ test('Google callbacks use the verifier of their own tab and hide sensitive URL 
   server.listen(4183, '127.0.0.1')
   await once(server, 'listening')
   try {
+    await context.route(googleScript, (route) => route.abort())
     await page.goto('/?code=no-local-verifier')
     await expect(page.getByRole('alert')).toContainText('同一個瀏覽器分頁')
     await expect(page).toHaveURL(baseURL + '/')
@@ -183,6 +235,7 @@ test('private sign-in, local migration, photo uploads, sync, stale edits and sig
   server.listen(4183, '127.0.0.1')
   await once(server, 'listening')
   const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } })
+  for (const device of [page, phone]) await device.route(googleScript, (route) => route.abort())
   const errors: string[] = []
   for (const device of [page, phone]) device.on('pageerror', (e) => errors.push(e.message))
   const login = (device: Page) => device.getByRole('button', { name: '使用 Google 登入' })

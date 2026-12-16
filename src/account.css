@@ -31,6 +31,13 @@
 .account-card .btn {
   min-height: 48px;
 }
+.google-login:not([hidden]) {
+  display: flex;
+  justify-content: center;
+}
+.google-login:empty {
+  margin-bottom: -9px;
+}
 .account-card .sign-in {
   background: white;
   color: #1f1f1f;

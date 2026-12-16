@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Cloud, LogOut, RefreshCw } from 'lucide-react'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Library } from './model'
@@ -12,6 +12,7 @@ const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
 const preview = loopback && !url && !key
 const returnTo = 'pocalume-return'
 const pendingFlow = 'pocalume-google-flow'
+const googleId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim()
 type Ready = { library: Library; cloud?: CloudLibrary }
 
 function createBackend() {
@@ -25,6 +26,110 @@ function createBackend() {
   }
 }
 const backend = createBackend()
+
+type GoogleIdentity = {
+  initialize(config: {
+    client_id: string
+    nonce: string
+    ux_mode: 'popup'
+    callback: (value: { credential: string }) => void
+  }): void
+  renderButton(target: HTMLElement, options: Record<string, string | number>): void
+}
+function googleIdentity() {
+  return (window as Window & { google?: { accounts?: { id?: GoogleIdentity } } }).google?.accounts?.id
+}
+function GoogleLogin({ client, fail }: { client: SupabaseClient; fail: (s: string) => void }) {
+  const target = useRef<HTMLDivElement>(null)
+  const [popup, available] = useState(false)
+  const [busy, wait] = useState(false)
+  useEffect(() => {
+    const host = target.current
+    if (!googleId || !host) return
+    let active = true
+    let inFlight = false
+    const script = document.createElement('script')
+    async function render() {
+      const id = googleIdentity()
+      if (!id || !active || !host) return
+      const nonce = crypto.randomUUID() + crypto.randomUUID()
+      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nonce))
+      const hash = Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')
+      if (!active) return
+      id.initialize({
+        client_id: googleId,
+        nonce: hash,
+        ux_mode: 'popup',
+        callback: async ({ credential }) => {
+          if (!active || inFlight) return
+          inFlight = true
+          wait(true)
+          fail('')
+          try {
+            const result = await client.auth.signInWithIdToken({
+              provider: 'google',
+              token: credential,
+              nonce,
+            })
+            if (result.error || !result.data.session) throw result.error
+            // SIGNED_IN reloads this tab with the persisted session.
+          } catch {
+            if (!active) return
+            fail('Google 登入驗證失敗。請確認 Google 用戶端 ID 和 Supabase 設定一致，再試一次。')
+            inFlight = false
+            wait(false)
+            void render().catch(() => available(false))
+          }
+        },
+      })
+      host.replaceChildren()
+      id.renderButton(host, {
+        type: 'standard',
+        theme: 'outline',
+        size: 'large',
+        shape: 'pill',
+        text: 'signin_with',
+        width: Math.min(320, host.clientWidth),
+      })
+      available(true)
+    }
+    const start = () => void render().catch(() => available(false))
+    if (googleIdentity()) start()
+    else {
+      script.src = 'https://accounts.google.com/gsi/client'
+      script.async = true
+      script.onload = start
+      document.head.append(script)
+    }
+    return () => {
+      active = false
+      script.remove()
+      host.replaceChildren()
+    }
+  }, [client, fail])
+  return (
+    <div className="stack snug">
+      <div ref={target} className="google-login" hidden={busy} />
+      {busy && <small role="status">正在驗證 Google 帳號…</small>}
+      <button
+        className={popup ? 'link' : 'btn sign-in'}
+        disabled={busy}
+        onClick={async () => {
+          wait(true)
+          try {
+            await login(client)
+          } catch {
+            fail('無法開始登入，請允許瀏覽器儲存網站資料後再試。')
+            wait(false)
+          }
+        }}
+      >
+        {!popup && <img src="/google.png" width="20" height="20" alt="" />}
+        {popup ? '改用網頁跳轉登入' : '使用 Google 登入'}
+      </button>
+    </div>
+  )
+}
 
 async function login(client: SupabaseClient) {
   sessionStorage.setItem(returnTo, location.pathname + location.search + location.hash)
@@ -43,6 +148,10 @@ async function login(client: SupabaseClient) {
 }
 function signInError(code?: string, status?: number) {
   switch (code) {
+    case 'flow_state_already_used':
+      return googleId
+        ? '這次登入轉址已經用過。請點上方 Google 按鈕，在彈出視窗重新登入。'
+        : '這次登入轉址已經用過。請關閉其他登入分頁，在無痕視窗重新開始登入。'
     case 'pkce_code_verifier_not_found':
     case 'bad_code_verifier':
       return '找不到相符的登入驗證資料。請允許網站儲存資料，並在同一個瀏覽器分頁重新登入。'
@@ -72,6 +181,10 @@ async function sessionForPage(client: SupabaseClient) {
   history.replaceState(null, '', location.pathname)
   const flowId = sessionStorage.getItem(pendingFlow)
   sessionStorage.removeItem(pendingFlow)
+  if (failure === 'flow_state_already_used') {
+    const existing = await client.auth.getSession()
+    if (existing.data.session) return existing
+  }
   if (failure || !code)
     return { data: { session: null }, error: { code: failure ?? 'auth_error', status: undefined } }
   return client.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined)
@@ -114,7 +227,8 @@ export function Start({ children }: { children: (ready: Ready) => ReactNode }) {
         active = false
         setReady(undefined)
         document.body.classList.remove('locked')
-        location.replace('/')
+        if (owner === null && next) location.reload()
+        else location.replace('/')
       }
     })
     async function openAccount(client: SupabaseClient) {
@@ -173,14 +287,7 @@ export function Start({ children }: { children: (ready: Ready) => ReactNode }) {
               <h1>登入你的私人圖鑑</h1>
               <p>在手機和電腦上同步你的小卡收藏。</p>
             </div>
-            <button
-              className="btn sign-in"
-              disabled={busy}
-              onClick={() => perform(() => login(backend!), '無法開始登入，請稍後再試。')}
-            >
-              <img src="/google.png" width="20" height="20" alt="" />
-              使用 Google 登入
-            </button>
+            <GoogleLogin client={backend!} fail={fail} />
             <small className="row tight">
               <Cloud />
               照片、收藏進度與設定會自動儲存至雲端
