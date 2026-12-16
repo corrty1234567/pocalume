@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { createHash } from 'node:crypto'
 import { fixture } from './fixtures'
 import type { Library } from '../src/model'
 
@@ -22,6 +23,8 @@ function mockCloud() {
     files: new Map<string, Blob>(),
     failUpload: false,
     gets: [] as string[],
+    challenges: new Map<string, string>(),
+    exchanges: 0,
   }
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, baseURL)
@@ -38,10 +41,20 @@ function mockCloud() {
     if (path === '/auth/v1/authorize') {
       if (url.searchParams.get('provider') !== 'google' || !url.searchParams.has('code_challenge'))
         return send({}, 400)
-      res.writeHead(302, { Location: baseURL + '/?code=test-code' })
+      const code = crypto.randomUUID()
+      state.challenges.set(code, url.searchParams.get('code_challenge')!)
+      res.writeHead(302, { Location: baseURL + '/?code=' + code })
       return res.end()
     }
-    if (path === '/auth/v1/token')
+    if (path === '/auth/v1/token') {
+      state.exchanges++
+      let body = ''
+      for await (const chunk of req) body += chunk
+      const { auth_code, code_verifier } = JSON.parse(body)
+      const challenge = createHash('sha256').update(code_verifier).digest('base64url')
+      if (state.challenges.get(auth_code) !== challenge)
+        return send({ code: 'bad_code_verifier', message: 'Mismatch' }, 400)
+      state.challenges.delete(auth_code)
       return send({
         access_token: 'test-token',
         refresh_token: 'test-refresh',
@@ -49,6 +62,7 @@ function mockCloud() {
         expires_in: 3600,
         user,
       })
+    }
     if (req.headers.authorization !== 'Bearer test-token') return send({ message: 'not signed in' }, 401)
     if (path === '/auth/v1/user') return send(user)
     if (path === '/auth/v1/logout') return send(null, 204)
@@ -122,6 +136,44 @@ async function localLibrary(page: Page) {
     db.close()
   }, fixture())
 }
+
+test('Google callbacks use the verifier of their own tab and hide sensitive URL data', async ({
+  page,
+  context,
+}) => {
+  const { server, state } = mockCloud()
+  server.listen(4183, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    await page.goto('/?code=no-local-verifier')
+    await expect(page.getByRole('alert')).toContainText('同一個瀏覽器分頁')
+    await expect(page).toHaveURL(baseURL + '/')
+    await page.goto('/?error=server_error&error_code=unexpected_failure&error_description=private-text')
+    await expect(page.getByRole('alert')).toContainText('unexpected_failure')
+    await expect(page.locator('body')).not.toContainText('private-text')
+    await expect(page).toHaveURL(baseURL + '/')
+    const other = await context.newPage()
+    for (const tab of [page, other]) {
+      await tab.goto('/#cards')
+      await tab.route('**/auth/v1/authorize**', async (route) => {
+        const u = new URL(route.request().url())
+        const id = tab === page ? 'first' : 'second'
+        state.challenges.set(id, u.searchParams.get('code_challenge')!)
+        await route.fulfill({ status: 200, contentType: 'text/html', body: 'Google sign-in' })
+      })
+      await tab.getByRole('button', { name: '使用 Google 登入' }).click()
+      await expect(tab.locator('body')).toContainText('Google sign-in')
+    }
+    await page.goto('/?code=first')
+    await expect(page.getByRole('heading', { name: /小卡圖鑑/ })).toBeVisible()
+    await expect(page).toHaveURL(baseURL + '/#cards')
+    expect(state.exchanges).toBe(1)
+    await other.close()
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
 
 test('private sign-in, local migration, photo uploads, sync, stale edits and sign-out', async ({
   page,

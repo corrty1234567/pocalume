@@ -11,13 +11,15 @@ const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
 const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
 const preview = loopback && !url && !key
 const returnTo = 'pocalume-return'
+const pendingFlow = 'pocalume-google-flow'
 type Ready = { library: Library; cloud?: CloudLibrary }
 
 function createBackend() {
   const localServer = loopback && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(url)
   if (!url || !key?.startsWith('sb_publishable_') || (!localServer && !/^https:\/\//.test(url))) return
   try {
-    return createClient(url, key, { auth: { flowType: 'pkce', detectSessionInUrl: true } })
+    // Exchange each callback once, using the verifier for the initiating tab.
+    return createClient(url, key, { auth: { flowType: 'pkce', detectSessionInUrl: false } })
   } catch {
     return
   }
@@ -25,13 +27,54 @@ function createBackend() {
 const backend = createBackend()
 
 async function login(client: SupabaseClient) {
-  const path = location.pathname + location.search
-  if (!new URLSearchParams(location.search).has('code')) sessionStorage.setItem(returnTo, path)
-  const { error } = await client.auth.signInWithOAuth({
+  sessionStorage.setItem(returnTo, location.pathname + location.search + location.hash)
+  const { data, error } = await client.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: location.origin + '/', queryParams: { prompt: 'select_account' } },
+    options: {
+      redirectTo: location.origin + '/',
+      skipBrowserRedirect: true,
+      queryParams: { prompt: 'select_account' },
+    },
   })
-  if (error) throw error
+  if (error || !data.url) throw error
+  if (data.flowId) sessionStorage.setItem(pendingFlow, data.flowId)
+  else sessionStorage.removeItem(pendingFlow)
+  location.assign(data.url)
+}
+function signInError(code?: string, status?: number) {
+  switch (code) {
+    case 'pkce_code_verifier_not_found':
+    case 'bad_code_verifier':
+      return '找不到相符的登入驗證資料。請允許網站儲存資料，並在同一個瀏覽器分頁重新登入。'
+    case 'flow_state_not_found':
+    case 'flow_state_expired':
+      return '這次登入連結已使用或過期。請重新登入，避免重新整理 Google 返回的頁面。'
+    case 'signup_disabled':
+      return '網站未開放新帳號註冊。請聯絡管理員檢查 Supabase 的註冊設定。'
+    case 'access_denied':
+      return 'Google 授權未完成。請重新登入並同意授權，或確認帳號有測試權限。'
+    case 'bad_oauth_callback':
+    case 'bad_oauth_state':
+      return 'Google 回傳驗證失敗。請確認 Supabase 的 Google 設定和回呼網址。'
+  }
+  if (status === 0) return '無法連線到 Supabase，請確認網路連線後再登入。'
+  if (status === 429) return '登入次數過多，請稍後再試。'
+  const reason = code && /^[a-z_]{2,48}$/.test(code) ? code : status || 'auth_error'
+  return '登入驗證失敗（' + reason + '）。請重新登入。若仍失敗，請提供括號內的錯誤代碼。'
+}
+async function sessionForPage(client: SupabaseClient) {
+  const query = new URLSearchParams(location.search)
+  const hash = new URLSearchParams(location.hash.slice(1))
+  const get = (name: string) => query.get(name) || hash.get(name)
+  const failure = get('error_code') || get('error')
+  const code = query.get('code')
+  if (!failure && !code) return client.auth.getSession()
+  history.replaceState(null, '', location.pathname)
+  const flowId = sessionStorage.getItem(pendingFlow)
+  sessionStorage.removeItem(pendingFlow)
+  if (failure || !code)
+    return { data: { session: null }, error: { code: failure ?? 'auth_error', status: undefined } }
+  return client.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined)
 }
 function resume() {
   const path = sessionStorage.getItem(returnTo)
@@ -78,23 +121,15 @@ export function Start({ children }: { children: (ready: Ready) => ReactNode }) {
       const {
         data: { session },
         error,
-      } = await client.auth.getSession()
+      } = await sessionForPage(client)
       if (!active) return
-      if (error) throw Error('登入狀態無法驗證，請重新登入。')
+      resume()
       owner = session?.user.id ?? null
       if (!session) {
-        if (
-          new URLSearchParams(location.search).has('code') ||
-          location.hash.includes('error=') ||
-          new URLSearchParams(location.search).has('error')
-        ) {
-          history.replaceState(null, '', '/')
-          fail('登入未完成，請重新選擇 Google 帳號。')
-        }
+        if (error) fail(signInError(error.code, error.status))
         show('login')
         return
       }
-      resume()
       const cloud = new CloudLibrary(client, session.user)
       const snapshot = await cloud.read()
       if (!active) return
