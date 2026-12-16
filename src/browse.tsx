@@ -30,6 +30,7 @@ import {
 } from './model'
 import {
   Arrows,
+  DetailLink,
   Empty,
   GroupIcon,
   IconBtn,
@@ -179,8 +180,8 @@ export function Home() {
     </div>
   )
 }
-function Actions({ e }: { e: Entity }) {
-  const { show, settings, data } = useApp()
+function Actions({ e, standalone }: { e: Entity; standalone?: boolean }) {
+  const { show, settings, data, go } = useApp()
   const pins = data.settings.pins
   const pinned = pins.includes(e.id)
   return (
@@ -198,12 +199,38 @@ function Actions({ e }: { e: Entity }) {
           <Copy />
         </IconBtn>
       )}
-      <IconBtn title={'編輯' + kinds[e.kind]} onClick={() => show(<EntityForm kind={e.kind} initial={e} />)}>
-        <Pencil />
-      </IconBtn>
-      <IconBtn title={'刪除' + kinds[e.kind]} onClick={() => show(<DeleteEntity entity={e} />)}>
-        <Trash2 />
-      </IconBtn>
+      {standalone && e.kind === 'batch' ? (
+        <>
+          <button className="btn" onClick={() => show(<EntityForm kind="batch" initial={e} />)}>
+            <Pencil />
+            編輯批次
+          </button>
+          <button
+            className="btn red"
+            onClick={() => show(<DeleteEntity entity={e} after={() => go('series', { series: e.series })} />)}
+          >
+            <Trash2 />
+            刪除批次
+          </button>
+        </>
+      ) : (
+        <>
+          <IconBtn
+            title={'編輯' + kinds[e.kind]}
+            onClick={() => show(<EntityForm kind={e.kind} initial={e} />)}
+          >
+            <Pencil />
+          </IconBtn>
+          <IconBtn
+            title={'刪除' + kinds[e.kind]}
+            onClick={() =>
+              show(<DeleteEntity entity={e} after={standalone ? () => go('groups') : undefined} />)
+            }
+          >
+            <Trash2 />
+          </IconBtn>
+        </>
+      )}
     </div>
   )
 }
@@ -217,6 +244,12 @@ function EntityLink({
   className: string
 }) {
   const { show } = useApp()
+  if (entity.kind === 'group' || entity.kind === 'batch')
+    return (
+      <DetailLink kind={entity.kind} id={entity.id} className={className}>
+        {children}
+      </DetailLink>
+    )
   if (entity.kind === 'series')
     return (
       <SeriesLink className={className} id={entity.id}>
@@ -260,7 +293,9 @@ export function SeriesPage({ series }: { series?: Entity }) {
         <Picture className="series-cover" photo={series.image || cards[0]?.front} alt={series.name} />
         <div className="series-description">
           <div className="row wrap tight">
-            <strong>{idx.name(series.group)}</strong>
+            <DetailLink kind="group" id={series.group} className="link">
+              {idx.name(series.group)}
+            </DetailLink>
             <span>{series.category}</span>
             {series.date && <time dateTime={series.date}>{series.date} 發行</time>}
           </div>
@@ -329,9 +364,18 @@ export function SeriesPage({ series }: { series?: Entity }) {
   )
 }
 
-function EntityView({ id }: { id: string }) {
+export function EntityView({ id, pageKind }: { id: string; pageKind?: 'batch' | 'group' }) {
+  const [limit, more] = useState(60)
   const { data, show, idx, go, close } = useApp()
   const e = idx.get(id)
+  if (pageKind && e?.kind !== pageKind)
+    return (
+      <Empty text={'圖鑑裡找不到此' + kinds[pageKind]}>
+        <button className="link" onClick={() => go(pageKind === 'group' ? 'groups' : 'series')}>
+          返回圖鑑
+        </button>
+      </Empty>
+    )
   if (!e)
     return (
       <Modal title="已刪除">
@@ -343,21 +387,19 @@ function EntityView({ id }: { id: string }) {
   const filters: Filters = { [e.kind]: e.id }
   const cards = data.cards.filter((c) => matches(idx, c, filters, '未收藏'))
   const sections: Kind[] = e.kind === 'group' ? ['member', 'series'] : []
-  return (
-    <Modal
-      title={kinds[e.kind] + '資訊'}
-      wide
-      extra={
-        <>
-          <Actions e={e} />
-          <div className="spacer" />
-          <button className="btn primary" onClick={() => go('cards', filters)}>
-            查看小卡 ({cards.length})
-          </button>
-        </>
-      }
-    >
-      <div className="stack">
+  const Title = pageKind ? 'h1' : 'h2'
+  const actions = (
+    <div className="row wrap">
+      <Actions e={e} standalone={!!pageKind} />
+      <div className="spacer" />
+      <button className="btn primary" onClick={() => go('cards', filters)}>
+        查看小卡 ({cards.length})
+      </button>
+    </div>
+  )
+  const content = (
+    <div className="stack">
+      <div className={pageKind ? 'panel stack' : 'stack'}>
         <div className="row">
           {e.kind === 'group' ? (
             <GroupIcon group={e} />
@@ -365,7 +407,7 @@ function EntityView({ id }: { id: string }) {
             e.image && <Picture photo={e.image} className="mini" />
           )}
           <div>
-            <h2>{idx.label(e)}</h2>
+            <Title>{idx.label(e)}</Title>
             <small>
               {[e.kind !== 'batch' && idx.name(e.group), e.category, e.date, e.short, ...e.aliases]
                 .filter(Boolean)
@@ -396,28 +438,55 @@ function EntityView({ id }: { id: string }) {
             </section>
           )
         })}
-        {e.kind === 'batch' && (
-          <SeriesLink className="link" id={e.series}>
-            查看系列「{idx.name(e.series)}」<ChevronRight />
-          </SeriesLink>
-        )}
+
         {e.kind === 'batch' && (
           <button className="btn soft" onClick={() => show(<CardForm batchId={e.id} />)}>
             <Plus />
             新增此批次的小卡
           </button>
         )}
-        {cards.length > 0 && (
-          <div className="cards compact-cards">
-            {cards.slice(0, 8).map((c) => (
-              <CardTile key={c.id} card={c} />
-            ))}
-          </div>
-        )}
       </div>
-    </Modal>
+      {cards.length > 0 && (
+        <div className={pageKind ? 'cards' : 'cards compact-cards'}>
+          {cards.slice(0, pageKind ? limit : 8).map((c) => (
+            <CardTile key={c.id} card={c} />
+          ))}
+        </div>
+      )}
+      {pageKind && cards.length > limit && (
+        <button className="btn" onClick={() => more(limit + 60)}>
+          顯示更多
+        </button>
+      )}
+    </div>
+  )
+  if (!pageKind)
+    return (
+      <Modal title={kinds[e.kind] + '資訊'} wide extra={actions}>
+        {content}
+      </Modal>
+    )
+  return (
+    <div className="page stack">
+      <div className="section wrap">
+        {pageKind === 'batch' ? (
+          <SeriesLink className="link" id={e.series}>
+            <ArrowLeft />
+            返回系列「{idx.name(e.series)}」
+          </SeriesLink>
+        ) : (
+          <button className="link" onClick={() => go('groups')}>
+            <ArrowLeft />
+            返回團體與成員
+          </button>
+        )}
+        {actions}
+      </div>
+      {content}
+    </div>
   )
 }
+
 export function Browse({ page }: { page: 'groups' | 'series' | 'manage' }) {
   const { data, idx, show, save } = useApp()
   const [kind, setKind] = useState<Kind>(page === 'series' ? 'series' : page === 'manage' ? 'batch' : 'group')

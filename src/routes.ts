@@ -11,7 +11,17 @@ export const pages = {
   settings: '網站設定',
 }
 export type Page = keyof typeof pages
+const details = {
+  card: { path: 'cards', page: 'cards' },
+  batch: { path: 'batches', page: 'manage' },
+  group: { path: 'groups', page: 'groups' },
+} as const
+export type DetailKind = keyof typeof details
+export function detailHref(kind: DetailKind, id: string) {
+  return '/' + details[kind].path + '/' + encodeURIComponent(id)
+}
 type Route = {
+  detail?: { kind: DetailKind; id: string }
   page: Page
   filters: Filters
   q: string
@@ -52,6 +62,17 @@ export function makeRoutes(entities: Entity[]) {
   }
   function read(url: Pick<Location, 'pathname' | 'hash'>): Route {
     const path = url.pathname.replace(/\/+$/, '')
+    const [, section, key] = path.split('/')
+    const kind = (Object.keys(details) as DetailKind[]).find((k) => details[k].path === section)
+    if (kind && key) {
+      let id = ''
+      try {
+        if (path === '/' + section + '/' + key) id = decodeURIComponent(key)
+      } catch {
+        /* Show missing item */
+      }
+      return { page: details[kind].page, detail: { kind, id }, filters: {}, q: '' }
+    }
     if (/^\/series(?:\/|$)/i.test(path)) {
       const list: Route = { page: 'series', filters: {}, q: '' }
       if (/^\/series$/i.test(path)) return list

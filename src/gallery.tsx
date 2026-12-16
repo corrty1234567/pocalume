@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   ArrowDownUp,
+  ArrowLeft,
   ArrowLeftRight,
   Check,
   CheckCheck,
@@ -35,7 +36,20 @@ import {
   type Filters,
   type Status,
 } from './model'
-import { Arrows, Confirm, Empty, IconBtn, Modal, Pick, Picture, SeriesLink, pages, useApp } from './ui'
+import { ImageField } from './images'
+import {
+  Arrows,
+  DetailLink,
+  Confirm,
+  Empty,
+  IconBtn,
+  Modal,
+  Pick,
+  Picture,
+  SeriesLink,
+  pages,
+  useApp,
+} from './ui'
 import { BulkForm, CardForm, FilterFields, RecordForm } from './forms'
 
 const icons = { 已收藏: Check, 心願清單: Heart, 收集中: Clock3, 未收藏: CircleDashed }
@@ -86,14 +100,20 @@ export function CardTile({
   const { idx, data, show } = useApp()
   const title = idx.title(c)
   const status = data.records[c.id]?.status || '未收藏'
-  const open = select || (() => show(<CardDetail id={c.id} />))
+  const link = (className: string, children: React.ReactNode) => {
+    const props = {
+      className,
+      children,
+      title,
+      'aria-label': className === 'open-card' ? name + ' ' + title : undefined,
+    }
+    return select ? <button {...props} onClick={select} /> : <DetailLink {...props} kind="card" id={c.id} />
+  }
   const name = idx.people(c)
   return (
     <article className={'tile ' + (selected ? 'selected' : '')}>
       <div className="face">
-        <button className="open-card" onClick={open} aria-label={name + ' ' + title}>
-          <Picture photo={c.front} alt={name} />
-        </button>
+        {link('open-card', <Picture photo={c.front} alt={name} />)}
         {select ? (
           <button
             className={'tick ' + (selected ? 'on' : '')}
@@ -115,28 +135,36 @@ export function CardTile({
           )
         )}
       </div>
-      {!data.settings.pure && (
-        <button className="caption" onClick={open} title={title}>
-          <strong>{title}</strong>
-          <small>{name}</small>
-        </button>
-      )}
+      {!data.settings.pure &&
+        link(
+          'caption',
+          <>
+            <strong>{title}</strong>
+            <small>{name}</small>
+          </>,
+        )}
       {order && <Arrows {...order} />}
     </article>
   )
 }
-function CardDetail({ id }: { id: string }) {
-  const { data, idx, show, go, close } = useApp()
+export function CardDetail({ id }: { id: string }) {
+  const { data, idx, show, go, save } = useApp()
   const remove = useDelete()
   const [back, flip] = useState(false)
   const c = data.cards.find((x) => x.id === id)
-  if (!c) return null
+  const home = (
+    <button className="link" onClick={() => go('cards')}>
+      <ArrowLeft />
+      返回小卡圖鑑
+    </button>
+  )
+  if (!c) return <Empty text="圖鑑裡找不到此小卡">{home}</Empty>
   const b = idx.links(c)
   const batch = idx.get(c.batch)
   const r = data.records[id] || emptyRecord()
   const photo = back && c.back ? c.back : c.front
   const fields = [
-    ['團體', idx.name(b.group)],
+    ['團體', idx.name(b.group), 'group'],
     ['成員', idx.people(c)],
     ['系列', idx.name(b.series), 'series'],
     ['通路', idx.name(b.channel)],
@@ -150,12 +178,11 @@ function CardDetail({ id }: { id: string }) {
     ['小卡備註', c.notes],
   ]
   return (
-    <Modal
-      wide
-      title="小卡詳情"
-      extra={
-        <>
-          <IconBtn title="刪除小卡" className="red" onClick={() => remove([c], () => close())}>
+    <div className="stack page">
+      <div className="section wrap">
+        {home}
+        <div className="row tight">
+          <IconBtn title="刪除小卡" className="red" onClick={() => remove([c], () => go('cards'))}>
             <Trash2 />
           </IconBtn>
           <div className="spacer" />
@@ -167,31 +194,48 @@ function CardDetail({ id }: { id: string }) {
             <Pencil />
             編輯小卡
           </button>
-        </>
-      }
-    >
-      <div className="card-form detail">
+        </div>
+      </div>
+      <div className="panel card-form detail">
         <div className="stack photo-column">
-          {!photo ? (
-            <button className="btn soft" onClick={() => show(<CardForm initial={c} />)}>
-              補上正面圖片
-            </button>
-          ) : (
-            <button
-              className="lightbox"
-              aria-label="放大圖片"
-              onClick={() =>
-                show(
-                  <Modal title="放大圖片" wide>
-                    <Picture full photo={photo} className="enlarge" />
-                  </Modal>,
-                )
-              }
-            >
-              <Picture full photo={photo} key={photo?.key} alt={idx.people(c)} />
-              <ZoomIn />
-            </button>
-          )}
+          <div className={c.back ? 'single-face' : 'cols'}>
+            <div className="stack snug">
+              <span>{back && c.back ? '背面' : '正面'}</span>
+              {!photo ? (
+                <button className="btn soft" onClick={() => show(<CardForm initial={c} />)}>
+                  補上正面圖片
+                </button>
+              ) : (
+                <button
+                  className="lightbox"
+                  aria-label="放大圖片"
+                  onClick={() =>
+                    show(
+                      <Modal title="放大圖片" wide>
+                        <Picture full photo={photo} className="enlarge" />
+                      </Modal>,
+                    )
+                  }
+                >
+                  <Picture full photo={photo} key={photo?.key} alt={idx.people(c)} />
+                  <ZoomIn />
+                </button>
+              )}
+            </div>
+            {!c.back && (
+              <ImageField
+                card
+                label="背面"
+                onChange={async (back) =>
+                  !!back &&
+                  save(
+                    { ...data, cards: data.cards.map((x) => (x.id === id ? { ...x, back } : x)) },
+                    '已上傳卡背',
+                  )
+                }
+              />
+            )}
+          </div>
           {c.back && (
             <button className="btn" onClick={() => flip(!back)}>
               <ArrowLeftRight />
@@ -200,7 +244,7 @@ function CardDetail({ id }: { id: string }) {
           )}
         </div>
         <div className="stack">
-          <h2>{idx.title(c)}</h2>
+          <h1>{idx.title(c)}</h1>
           <div className="panel stack">
             <button className="row" onClick={() => show(<RecordForm card={c} />)}>
               <StatusIcon status={r.status} />
@@ -220,7 +264,12 @@ function CardDetail({ id }: { id: string }) {
                 <div key={i}>
                   <dt>{k}</dt>
                   <dd>
-                    {link === 'series' ? (
+                    {link === 'group' ? (
+                      <DetailLink className="link" kind="group" id={b.group}>
+                        {v}
+                        <ChevronRight />
+                      </DetailLink>
+                    ) : link === 'series' ? (
                       <SeriesLink id={b.series} className="link">
                         {v}
                         <ChevronRight />
@@ -233,16 +282,16 @@ function CardDetail({ id }: { id: string }) {
               ))}
           </dl>
           {batch && (
-            <button className="batch-link" onClick={() => go('cards', { batch: c.batch })}>
+            <DetailLink className="batch-link" kind="batch" id={c.batch}>
               <span>
                 同批次小卡<b>{idx.label(batch)}</b>
               </span>
               <ChevronRight />
-            </button>
+            </DetailLink>
           )}
         </div>
       </div>
-    </Modal>
+    </div>
   )
 }
 

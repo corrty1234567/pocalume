@@ -170,7 +170,7 @@ export function makeIndex(entities: Entity[]) {
   const list = (k: Kind) => lists[k]
   const channel = (b?: Entity) => get(b?.channel)?.short || name(b?.channel)
   function batchName(b?: Entity) {
-    return b ? join(name(b.series), part(channel(b)) + part(b.name), name(b.type)) : ''
+    return b ? join(name(b.series), channel(b), b.name, name(b.type)) : ''
   }
   const label = (e: Entity) => (e.kind === 'batch' ? name(e.group) + '｜' + batchName(e) : e.name)
   function links(c: Card): Classification {
@@ -330,7 +330,7 @@ export function defaults(c: Card, b: Entity | undefined, idx: Index): Card {
   return next
 }
 export function entityError(e: Entity, idx: Index) {
-  if (!e.name.trim()) return '請填寫名稱'
+  if (e.kind !== 'batch' && !e.name.trim()) return '請填寫名稱'
   if (['batch', 'series', 'member'].includes(e.kind) && idx.get(e.group)?.kind !== 'group')
     return '請選擇所屬團體'
   if (e.kind === 'series' && !categories.includes(e.category)) return '請選擇系列分類'
@@ -398,6 +398,7 @@ export function replaceEntity(lib: Library, e: Entity, to: string): Library {
   const cards = lib.cards.map((c) => ({
     ...c,
     batch: ref(c.batch),
+    ...(e.kind === 'batch' && c.batch === e.id && !to ? { series: e.series, type: e.type } : {}),
     ...(!c.batch ? { series: ref(c.series || ''), type: ref(c.type || '') } : {}),
     members: [...new Set(c.members.map(ref))],
   }))

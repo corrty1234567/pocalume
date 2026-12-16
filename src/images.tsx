@@ -67,7 +67,7 @@ export function CropModal({
   file?: File
   photo?: Photo
   card?: boolean
-  onChange: (p: Photo) => void
+  onChange: (p: Photo) => void | Promise<boolean>
 }) {
   const { close } = useApp()
   const [img, load] = useState<Source>()
@@ -114,8 +114,8 @@ export function CropModal({
     if (!img || !blob.current) return
     wait(true)
     try {
-      onChange(await storeImage(blob.current, img, t))
-      close()
+      const saved = await onChange(await storeImage(blob.current, img, t))
+      if (saved !== false) close()
     } catch {
       fail('圖片處理失敗，請嘗試較小的圖片。')
     } finally {
@@ -250,7 +250,7 @@ export function ImageField({
 }: {
   label?: string
   value?: Photo
-  onChange: (p?: Photo) => void
+  onChange: (p?: Photo) => void | Promise<boolean>
   card?: boolean
 }) {
   const { show } = useApp()

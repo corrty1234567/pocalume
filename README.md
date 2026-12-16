@@ -24,7 +24,7 @@
 
 下文使用 `https://pocalume.vercel.app` 示範。網址不同時請換成自己的正式網域，所有地方都使用相同的 HTTPS 網址。
 
-1. 在 Supabase 進入 **Authentication → URL Configuration**，將 **Site URL** 設為 `https://pocalume.vercel.app`，在 **Redirect URLs** 加入 `https://pocalume.vercel.app/`。網站登入後會自動回到原先開啟的系列頁。參考 [Supabase 登入後的網址設定](https://supabase.com/docs/guides/auth/redirect-urls)。
+1. 在 Supabase 進入 **Authentication → URL Configuration**，將 **Site URL** 設為 `https://pocalume.vercel.app`，在 **Redirect URLs** 加入 `https://pocalume.vercel.app/`。網站登入後會自動回到原先開啟的圖鑑頁面。參考 [Supabase 登入後的網址設定](https://supabase.com/docs/guides/auth/redirect-urls)。
 2. 到 **Authentication → Sign In / Providers → Google**，先複製畫面上的 **Callback URL**，格式為 `https://你的專案代碼.supabase.co/auth/v1/callback`。這是下一步要填到 Google 的網址。
 3. 開啟 [Google Auth Platform](https://console.cloud.google.com/auth/overview)，建立或選取專案，按 **Get started**。填入應用程式名稱、聯絡信箱，**Audience** 選 **External**。在 **Data Access** 只使用 `openid`、`userinfo.email` 和 `userinfo.profile`。測試階段可在 **Audience → Test users** 加入你和測試者的 Gmail。準備開放給其他人時，在 **Audience** 完成發布，依 Google 畫面完成必要設定。參考 [Google 同意畫面指南](https://developers.google.com/workspace/guides/configure-oauth-consent)。
 4. 到 [Clients](https://console.cloud.google.com/auth/clients) 按 **Create client**，類型選 **Web application**。在 **Authorized JavaScript origins** 填 `https://pocalume.vercel.app`，在 **Authorized redirect URIs** 貼上第 2 步複製的 Supabase Callback URL。建立後保存 **Client ID** 和 **Client secret**。
@@ -121,11 +121,13 @@ git commit -m "更新內容"
 git push origin main
 ```
 
-## 系列網址
+## 圖鑑頁面與網址
+
+點小卡、團體或批次可進入獨立頁面，網址分別為 `/cards/小卡識別碼`、`/groups/團體識別碼`、`/batches/批次識別碼`。這三種網址在改名後仍可使用。
 
 從首頁、系列圖鑑、團體、批次、資料管理或小卡詳情點選系列，就會前往 `/series/團體名稱/系列名稱`。網址使用小寫英文字母，空白與標點改為底線。若名稱產生相同網址，系統會在後建立的系列網址加上識別碼。修改名稱後請更新書籤。
 
-同帳號跨裝置可使用相同網址。系列網址只會定位到登入者自己的圖鑑，傳送網址不會公開你的收藏。專案依 [Vercel 的 Vite 單頁應用程式設定](https://vercel.com/docs/frameworks/frontend/vite#using-vite-to-make-spas) 在 `vercel.json` 加入重寫規則，以支援直接開啟與重新整理系列頁面。
+同帳號跨裝置可使用相同網址。這些網址只會定位到登入者自己的圖鑑，傳送網址不會公開你的收藏。專案依 [Vercel 的 Vite 單頁應用程式設定](https://vercel.com/docs/frameworks/frontend/vite#using-vite-to-make-spas) 在 `vercel.json` 加入重寫規則，以支援直接開啟與重新整理各個頁面。
 
 ## 第一次使用
 
@@ -136,11 +138,12 @@ git push origin main
 - 第一次開啟時圖鑑為空白。按「新增第一張小卡」，即可從頭建立自己的資料。
 - 批次為選填。保留「不指定批次」時，請直接選系列和卡類。團體與可選成員由系列決定，卡名依序使用系列、卡類、納入命名的專屬欄位及主要卡名。
 - 在「新增小卡」的卡類欄旁按「＋新增卡類」，或直接到「資料管理 → 新增卡類」。點「新增自訂欄位」設定專屬資料或命名規則。若找不到系列，按「＋新增系列」即可一併建立團體。
-- 已有批次時可直接選批次，自動帶入團體、系列、卡類與通路。編輯小卡時可移除批次並保留系列和卡類。
+- 已有批次時可直接選批次，自動帶入團體、系列、卡類與通路。批次名稱可以留空，有填寫時，卡名會在通路和批次名稱間加一個空格。
+- 點系列裡的批次，即可在批次頁「編輯批次」或「刪除批次」。刪除時預設保留小卡、系列、卡類和收藏紀錄，解除批次及通路關聯。也可先選同團體的替代批次。
 - 點「上傳正面圖片（可多選）」可一次加入多張小卡，共用系列與卡類或批次。點各張縮圖選成員、填卡名、調整裁切和收藏。星號按鈕可指定主要卡名。小卡正背面均為 11∶17，會保留原圖供重新編輯。
-- 點小卡右下角可修改收藏狀態、數量、價格、日期和個人筆記。點卡面可翻面、放大、複製、編輯或查看同批次小卡。
+- 點小卡右下角可修改收藏狀態、數量、價格、日期和個人筆記。點卡面進入小卡頁後可翻面、放大、複製、編輯或查看同批次小卡。沒有卡背時，按「背面」下方的「上傳圖片」，選圖並套用裁切即可儲存。
 - 在「小卡圖鑑」展開篩選條件，查看目前範圍的收藏完成率。「批次操作」可全選符合條件的小卡、修改狀態、搬移批次或刪除。自訂排序時可用箭頭調整順序。
-- 透過「資料管理」管理通路、卡類、批次及其餘基礎資料。刪除使用中的資料須先指定替代項目。更換卡類會移除舊卡類專屬欄位，請先備份。
+- 透過「資料管理」管理通路、卡類、批次及其餘基礎資料。刪除使用中的團體、成員、系列或卡類須先指定替代項目。更換卡類會移除舊卡類專屬欄位，請先備份。
 
 ## 同步與備份
 

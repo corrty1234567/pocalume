@@ -31,11 +31,11 @@ import { makeIndex, type Filters, type Library, type Settings as Preferences } f
 import { discard, saveLibrary, type Media } from './storage'
 import { Start } from './account'
 import type { CloudLibrary } from './cloud'
-import { Context, GroupIcon, IconBtn, Picture, pages, type Page } from './ui'
-import { Browse, Home, Pins, SeriesPage } from './browse'
+import { Context, DetailLink, GroupIcon, IconBtn, Picture, pages, type Page } from './ui'
+import { Browse, EntityView, Home, Pins, SeriesPage } from './browse'
 import { makeRoutes } from './routes'
 import { CardForm } from './forms'
-import { Gallery } from './gallery'
+import { CardDetail, Gallery } from './gallery'
 import { LocalImport, SettingsPage } from './settings'
 
 const routes = {
@@ -53,7 +53,7 @@ function App({ initial, cloud }: { initial: Library; cloud?: CloudLibrary }) {
   const idx = useMemo(() => makeIndex(data.entities), [data.entities])
   const { href, read } = useMemo(() => makeRoutes(data.entities), [data.entities])
   const [route, routeTo] = useState(() => read(location))
-  const { page, filters, q, seriesId } = route
+  const { page, filters, q, seriesId, detail } = route
   const series = seriesId ? idx.get(seriesId) : undefined
   const query = useDeferredValue(q)
   const [revision, bump] = useState(0)
@@ -184,12 +184,14 @@ function App({ initial, cloud }: { initial: Library; cloud?: CloudLibrary }) {
     window.scrollTo(0, 0)
   }
   function go(page: Page, f: Filters = {}, q = '') {
-    const url = href(page, f, q)
+    visit(href(page, f, q))
+  }
+  function visit(url: string) {
     if (url !== location.pathname + location.search + location.hash) history.pushState(null, '', url)
     reset()
   }
   function find(q: string) {
-    if (page !== 'cards') go('cards', {}, q)
+    if (detail || page !== 'cards') go('cards', {}, q)
     else {
       history.replaceState(null, '', href('cards', {}, q))
       routeTo({ page: 'cards', q, filters: {} })
@@ -198,8 +200,17 @@ function App({ initial, cloud }: { initial: Library; cloud?: CloudLibrary }) {
   }
   useEffect(() => {
     document.documentElement.dataset.theme = s.dark ? 'dark' : 'light'
-    document.title = (series ? series.name + ' · ' + idx.name(series.group) : pages[page]) + ' · Pocalume'
-  }, [s.dark, page, series, idx])
+    const card = detail?.kind === 'card' && data.cards.find((c) => c.id === detail.id)
+    const entity = detail && idx.get(detail.id)
+    document.title =
+      (card
+        ? idx.title(card)
+        : entity && entity.kind === detail?.kind
+          ? idx.label(entity)
+          : series
+            ? series.name + ' · ' + idx.name(series.group)
+            : pages[page]) + ' · Pocalume'
+  }, [s.dark, page, series, idx, detail, data.cards])
   useEffect(() => {
     if (!seriesId) return
     const canonical = href('series', { series: seriesId })
@@ -269,7 +280,7 @@ function App({ initial, cloud }: { initial: Library; cloud?: CloudLibrary }) {
   const lastDialog = document.querySelectorAll('dialog[open]')
   return (
     <Context.Provider
-      value={{ cloud, signOut, data, idx, busy, save, go, href, show, close, settings, toast }}
+      value={{ cloud, signOut, data, idx, busy, save, go, visit, href, show, close, settings, toast }}
     >
       {mobile && <button className="scrim" aria-label="關閉選單" onClick={() => toggle(false)} />}
       <aside className={mobile ? 'shown' : ''}>
@@ -303,10 +314,10 @@ function App({ initial, cloud }: { initial: Library; cloud?: CloudLibrary }) {
               const g = idx.get(id)
               return (
                 g && (
-                  <button key={id} className="nav-item" onClick={() => go('cards', { group: id })}>
+                  <DetailLink key={id} className="nav-item" kind="group" id={id}>
                     <GroupIcon group={g} />
                     {g.name}
-                  </button>
+                  </DetailLink>
                 )
               )
             })}
@@ -367,7 +378,14 @@ function App({ initial, cloud }: { initial: Library; cloud?: CloudLibrary }) {
             <button
               className="btn primary add-card"
               aria-label="新增小卡"
-              onClick={() => show(<CardForm seriesId={series?.id} />)}
+              onClick={() =>
+                show(
+                  <CardForm
+                    batchId={detail?.kind === 'batch' ? detail.id : undefined}
+                    seriesId={series?.id}
+                  />,
+                )
+              }
             >
               <Plus />
               <span>新增小卡</span>
@@ -412,7 +430,13 @@ function App({ initial, cloud }: { initial: Library; cloud?: CloudLibrary }) {
               </div>
             )}
             {cloud && page === 'home' && !cloud.revision && <LocalImport prompt />}
-            {page === 'home' ? (
+            {detail ? (
+              detail.kind === 'card' ? (
+                <CardDetail id={detail.id} />
+              ) : (
+                <EntityView id={detail.id} pageKind={detail.kind} />
+              )
+            ) : page === 'home' ? (
               <Home />
             ) : page === 'cards' || page === 'wish' || page === 'owned' ? (
               <Gallery page={page} init={filters} q={query} />

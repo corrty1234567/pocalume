@@ -15,8 +15,8 @@
   --soft: #f0ebff;
   --red: #ce4057;
   --shadow: 0 8px 26px #35265312;
-  --sidebar: clamp(214px, 16.8vw, 254px);
-  --outer: clamp(28px, 3.25vw, 62px);
+  --sidebar: clamp(206px, 16vw, 242px);
+  --outer: clamp(26px, 3vw, 58px);
   background: var(--bg);
   color: var(--fg);
   font-synthesis: none;
@@ -52,7 +52,7 @@ dd {
   margin: 0;
 }
 body {
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.5;
   font-weight: 500;
 }
@@ -138,11 +138,11 @@ h2 {
   line-height: 1.4;
 }
 h1 {
-  font-size: 27px;
+  font-size: 25px;
   letter-spacing: -0.65px;
 }
 h2 {
-  font-size: 21px;
+  font-size: 20px;
   letter-spacing: -0.25px;
 }
 h2 > svg {
@@ -235,12 +235,12 @@ header,
   font-size: 14px;
   gap: 7px;
   font-weight: 650;
-  min-height: 40px;
+  min-height: 38px;
   line-height: 1.4;
   background: var(--surface);
   border: 1px solid var(--line);
   color: var(--ink);
-  padding: 8px 16px;
+  padding: 7px 14px;
   border-radius: 11px;
 }
 .btn > svg,
@@ -852,13 +852,14 @@ section > .section {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  word-break: keep-all;
+  word-break: normal;
   overflow-wrap: anywhere;
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1.4;
   font-weight: 800;
 }
 .caption small {
+  font-size: 12px;
   margin-top: 3px;
   font-weight: 600;
 }
@@ -1064,11 +1065,12 @@ progress::-moz-progress-bar {
   .cards {
     gap: 21px 14px;
   }
+
   .caption strong {
-    font-size: 14px;
+    font-size: 13px;
   }
   .caption small {
-    font-size: 12px;
+    font-size: 11.5px;
   }
   .face {
     border-radius: 10px;
@@ -1167,9 +1169,6 @@ progress::-moz-progress-bar {
   }
   .modal-body {
     padding: 18px;
-  }
-  .caption strong {
-    font-size: 16px;
   }
 }
 @media (max-width: 680px) {
@@ -1325,9 +1324,7 @@ progress::-moz-progress-bar {
   .caption {
     margin-top: 9px;
   }
-  .caption strong {
-    font-size: 14px;
-  }
+
   .caption small {
     margin-top: 2px;
   }
@@ -1497,9 +1494,7 @@ progress::-moz-progress-bar {
   .cards.density-2 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .caption strong {
-    font-size: 15px;
-  }
+
   .counters {
     inset: auto 9px 9px;
     padding: 10px 4px;
@@ -1558,5 +1553,30 @@ progress::-moz-progress-bar {
     transition: none !important;
     animation: none !important;
     scroll-behavior: auto !important;
+  }
+}
+.detail .lightbox,
+.detail .portrait .upload {
+  max-width: 100%;
+  width: 100%;
+  margin: 0;
+}
+.single-face {
+  width: min(100%, 300px);
+  margin: auto;
+}
+.detail .photo-column {
+  position: static;
+}
+.detail .image-field {
+  gap: 9px;
+}
+.detail h1 {
+  font-size: 21px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  .detail .single-face {
+    width: min(72%, 245px);
   }
 }

@@ -252,7 +252,12 @@ export function EntityForm({ kind, initial, copy, group = '', series = '', after
             </div>
           </>
         )}
-        <Input label={kinds[kind] + '名稱'} required value={e.name} onChange={(name) => patch({ name })} />
+        <Input
+          label={kind === 'batch' ? '批次名稱（選填）' : kinds[kind] + '名稱'}
+          required={kind !== 'batch'}
+          value={e.name}
+          onChange={(name) => patch({ name })}
+        />
         {['group', 'member', 'channel'].includes(kind) && (
           <ListInput
             label={kind === 'member' ? '別稱或暱稱' : '別稱或簡寫'}
@@ -337,9 +342,9 @@ export function EntityForm({ kind, initial, copy, group = '', series = '', after
     </Modal>
   )
 }
-export function DeleteEntity({ entity: e }: { entity: Entity }) {
+export function DeleteEntity({ entity: e, after }: { entity: Entity; after?: () => void }) {
   const { data, idx, save, close } = useApp()
-  const [to, set] = useState('')
+  const [to, set] = useState(e.kind === 'batch' ? '-' : '')
   const [error, fail] = useState('')
   const info = impact(data, e)
   const choices = idx.list(e.kind).filter((x) => x.id !== e.id && (!e.group || e.group === x.group))
@@ -347,7 +352,10 @@ export function DeleteEntity({ entity: e }: { entity: Entity }) {
     if (info.used && !to) return fail('請選擇替代資料，或先新增相同類別的資料。')
     try {
       const next = replaceEntity(data, e, to === '-' ? '' : to)
-      if (await save(next, '已刪除' + kinds[e.kind])) close()
+      if (await save(next, '已刪除' + kinds[e.kind])) {
+        close()
+        after?.()
+      }
     } catch (err) {
       fail((err as Error).message)
     }
@@ -356,7 +364,7 @@ export function DeleteEntity({ entity: e }: { entity: Entity }) {
     <Modal
       title={'刪除' + kinds[e.kind]}
       error={error}
-      ok={info.used ? '重新指定並刪除' : '刪除'}
+      ok={info.used && to !== '-' ? '重新指定並刪除' : '刪除'}
       danger
       onOk={remove}
     >
@@ -368,12 +376,17 @@ export function DeleteEntity({ entity: e }: { entity: Entity }) {
         </p>
         {info.used && (
           <>
-            <p>請重新指定關聯資料。更換卡類或批次時，舊卡類的專屬欄位將一併移除。</p>
+            {e.kind === 'batch' && to === '-' ? (
+              <p>小卡會保留原系列、卡類、照片和收藏紀錄，並解除批次與通路關聯。</p>
+            ) : (
+              <p>請重新指定關聯資料。更換卡類時，舊卡類的專屬欄位將一併移除。</p>
+            )}
             <Pick
               label={'替代' + kinds[e.kind]}
               value={to}
               onChange={set}
               options={[
+                ...(e.kind === 'batch' ? [{ id: '-', name: '不指定批次，保留系列和卡類' }] : []),
                 ...choices.map((x) => ({ id: x.id, name: idx.label(x) })),
                 ...(e.kind === 'channel' ? [{ id: '-', name: '無通路' }] : []),
               ]}

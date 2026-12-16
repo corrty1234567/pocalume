@@ -21,7 +21,7 @@ import {
 } from './model'
 import { imageBlob, type Media } from './storage'
 import type { CloudLibrary } from './cloud'
-import type { Page } from './routes'
+import { type Page, type DetailKind, detailHref } from './routes'
 export { pages, type Page } from './routes'
 
 type AppContext = {
@@ -35,11 +35,32 @@ type AppContext = {
   save: (lib: Library, msg?: string, imported?: Map<string, Media>) => Promise<boolean>
   toast: (msg: string) => void
   settings: (patch: Partial<Settings>) => void
+  visit: (url: string) => void
   go: (p: Page, filters?: Filters, query?: string) => void
   href: (p: Page, filters?: Filters, query?: string) => string
 }
 export const Context = createContext<AppContext>(null!)
 export const useApp = () => useContext(Context)
+
+export function DetailLink({
+  kind,
+  id,
+  ...props
+}: { kind: DetailKind; id: string } & React.AnchorHTMLAttributes<HTMLAnchorElement>) {
+  const { visit } = useApp()
+  const url = detailHref(kind, id)
+  return (
+    <a
+      {...props}
+      href={url}
+      onClick={(event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        visit(url)
+      }}
+    />
+  )
+}
 
 export function SeriesLink({
   id,

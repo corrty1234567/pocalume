@@ -17,6 +17,23 @@ import {
 } from '../src/model'
 import { frame, fresh } from '../src/crop'
 
+test('removing an unnamed batch keeps the original cards, classification, photos and records', () => {
+  const lib = fixture()
+  const batch = makeIndex(lib.entities).get(lib.cards[0].batch)!
+  batch.name = ''
+  const idx = makeIndex(reconcile(lib).entities)
+  assert.equal(idx.title(lib.cards[0]), 'Series A sa 測試卡類')
+  const next = replaceEntity(lib, batch, '')
+  assert.deepEqual(next.records, lib.records)
+  assert.deepEqual(
+    next.cards,
+    lib.cards.map((c) =>
+      c.batch === batch.id ? { ...c, batch: '', series: batch.series, type: batch.type } : c,
+    ),
+  )
+  assert.ok(!next.entities.some((e) => e.id === batch.id))
+})
+
 test('cards can reference a series and type without a batch or channel', () => {
   const lib = fixture()
   const idx = makeIndex(lib.entities)
@@ -74,7 +91,7 @@ test('search and filter 20,000 card records without dropping duplicate versions'
   const elapsed = performance.now() - start
   t.diagnostic('20,000 records in ' + Math.round(elapsed) + ' ms')
   assert.equal(matching.length, 5000)
-  assert.equal(idx.title(matching.at(-1)!), 'Series A sa2.0 測試卡類')
+  assert.equal(idx.title(matching.at(-1)!), 'Series A sa 2.0 測試卡類')
 })
 
 test('batch names preserve case, omit blank parts and respond to related changes', () => {
@@ -83,16 +100,16 @@ test('batch names preserve case, omit blank parts and respond to related changes
   const card = lib.cards[2]
   const b = idx.get(card.batch)!
   const channel = idx.get(b.channel)!
-  assert.equal(idx.title(card), 'Series B sa2.0 測試卡類')
+  assert.equal(idx.title(card), 'Series B sa 2.0 測試卡類')
   channel.short = 'Wm'
   channel.aliases = ['特別代號']
   card.names = ['別稱', '卡名']
   card.main = '卡名'
-  assert.equal(idx.title(card), 'Series B Wm2.0 測試卡類 卡名')
+  assert.equal(idx.title(card), 'Series B Wm 2.0 測試卡類 卡名')
   for (const q of ['特別代號', 'Store A', '別稱', 'B1', 'aliasB1', 'Group B', '測試卡類', 'wm2.0'])
     assert.ok(idx.search(card).includes(normalize(q)))
   channel.short = ''
-  assert.equal(idx.title(card), 'Series B Store A2.0 測試卡類 卡名')
+  assert.equal(idx.title(card), 'Series B Store A 2.0 測試卡類 卡名')
   b.channel = ''
   assert.equal(idx.title(card), 'Series B 2.0 測試卡類 卡名')
   assert.ok(sameBatch(b, { ...b, id: 'copy' }))
@@ -125,7 +142,7 @@ test('required custom values, valid options and ordered naming', () => {
   card.values[field.id] = '2026-02-20'
   card.names = ['限定版']
   assert.equal(cardError(card, idx), '')
-  assert.equal(idx.title(card), 'Series A sa2.0 測試卡類 2026-02-20 晚場 限定版')
+  assert.equal(idx.title(card), 'Series A sa 2.0 測試卡類 2026-02-20 晚場 限定版')
   card.values.site = '不存在'
   assert.match(cardError(card, idx), /場次/)
 })
@@ -199,7 +216,7 @@ test('legacy cleanup preserves personal images, records, and the minimum set of 
   assert.deepEqual(Object.keys(next.records), ['custom'])
   assert.ok(!next.entities.some((e) => e.id === unused.id))
   assert.equal(next.entities.find((e) => e.id === series.id)?.image, undefined)
-  assert.equal(makeIndex(next.entities).title(next.cards[0]), 'Series A sa2.0 測試卡類')
+  assert.equal(makeIndex(next.entities).title(next.cards[0]), 'Series A sa 2.0 測試卡類')
 })
 test('rotated crop stays inside original image even with excessive dragging', () => {
   for (const [w, h] of [
