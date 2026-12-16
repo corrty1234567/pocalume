@@ -145,6 +145,38 @@ test('gallery emphasizes the card title and keeps long names within the tile', a
     await page
       .locator('.cards')
       .screenshot({ path: 'test-results/cards-' + width + '.png', animations: 'disabled' })
+    const measure = () =>
+      tile.evaluate((el) => ({
+        columns: getComputedStyle(el.parentElement!).gridTemplateColumns.split(' ').length,
+        title: parseFloat(getComputedStyle(el.querySelector('strong')!).fontSize),
+        member: parseFloat(getComputedStyle(el.querySelector('small')!).fontSize),
+        overflow: el.scrollWidth - el.clientWidth,
+      }))
+    const standard = await measure()
+    expect(standard.columns).toBeGreaterThanOrEqual(width === 390 ? 3 : 8)
+    let last = standard
+    for (const mode of ['緊密排列', '大圖模式', '標準密度']) {
+      const button = page.getByRole('button', { name: mode })
+      await button.click()
+      await expect(button).toHaveAttribute('aria-pressed', 'true')
+      const current = await measure()
+      expect(current.overflow).toBe(0)
+      expect(current.title).toBeGreaterThan(current.member)
+      if (mode === '大圖模式') {
+        expect(current.columns).toBeLessThan(standard.columns)
+        expect(current.title).toBeGreaterThan(standard.title)
+        expect(current.member).toBeGreaterThan(standard.member)
+      } else {
+        expect(current.columns).toBeGreaterThan(last.columns)
+        expect(current.title).toBeLessThan(last.title)
+        expect(current.member).toBeLessThan(last.member)
+      }
+      if (mode === '緊密排列')
+        await page
+          .locator('.cards')
+          .screenshot({ path: 'test-results/compact-' + width + '.png', animations: 'disabled' })
+      last = current
+    }
   }
 })
 

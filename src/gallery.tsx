@@ -105,7 +105,7 @@ export function CardTile({
       className,
       children,
       title,
-      'aria-label': className === 'open-card' ? name + ' ' + title : undefined,
+      'aria-label': className === 'open-card' ? name + ' ' + title : title,
     }
     return select ? <button {...props} onClick={select} /> : <DetailLink {...props} kind="card" id={c.id} />
   }
@@ -139,8 +139,8 @@ export function CardTile({
         link(
           'caption',
           <>
-            <strong>{title}</strong>
             <small>{name}</small>
+            <strong>{title}</strong>
           </>,
         )}
       {order && <Arrows {...order} />}
@@ -398,6 +398,7 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
             <IconBtn
               key={i}
               title={['標準密度', '大圖模式', '緊密排列'][i]}
+              aria-pressed={s.density === i}
               className={s.density === i ? 'active' : ''}
               onClick={() => settings({ density: i })}
             >

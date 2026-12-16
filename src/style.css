@@ -724,20 +724,24 @@ section > .section {
   margin-bottom: 17px;
 }
 .cards {
+  --card-min: 124px;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 26px clamp(14px, 1.35vw, 26px);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
+  gap: 18px 12px;
 }
 .cards.density-1 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  --card-min: 196px;
+  gap: 22px 16px;
 }
 .cards.density-2 {
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  --card-min: 92px;
+  gap: 13px 8px;
 }
 .cards.compact-cards {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  --card-min: 108px;
 }
 .tile {
+  container-type: inline-size;
   align-self: start;
 }
 .face,
@@ -750,7 +754,7 @@ section > .section {
   border-radius: 15px;
 }
 .face {
-  border-radius: 12px;
+  border-radius: clamp(5px, 6cqi, 11px);
   box-shadow: 0 3px 9px #2b224410;
   transition:
     box-shadow 0.22s,
@@ -785,8 +789,8 @@ section > .section {
 .quick-status,
 .tick {
   position: absolute;
-  right: 9px;
-  bottom: 9px;
+  right: clamp(4px, 5cqi, 9px);
+  bottom: clamp(4px, 5cqi, 9px);
   border-radius: 50%;
   box-shadow: 0 2px 6px #23143833;
 }
@@ -803,6 +807,8 @@ section > .section {
 }
 .quick-status .status,
 .tick {
+  width: clamp(22px, 17cqi, 26px);
+  height: clamp(22px, 17cqi, 26px);
   border: 2px solid white;
 }
 .status svg,
@@ -827,15 +833,15 @@ section > .section {
 }
 .tick {
   background: #fff9;
-  top: 10px;
+  top: clamp(4px, 5cqi, 9px);
 }
 .tick.on {
   background: var(--bright);
 }
 .caption {
   display: block;
-  text-align: left;
-  margin-top: 12px;
+  text-align: center;
+  margin-top: clamp(4px, 4cqi, 8px);
   width: 100%;
   padding: 0 1px;
 }
@@ -854,14 +860,16 @@ section > .section {
   overflow: hidden;
   word-break: normal;
   overflow-wrap: anywhere;
-  font-size: 14px;
-  line-height: 1.4;
-  font-weight: 800;
+  font-size: clamp(11px, 8px + 4cqi, 16px);
+  line-height: 1.32;
+  font-weight: 600;
 }
 .caption small {
-  font-size: 12px;
-  margin-top: 3px;
-  font-weight: 600;
+  font-size: clamp(10px, 7px + 3.5cqi, 14px);
+  margin-bottom: 2px;
+  line-height: 1.3;
+  font-weight: 500;
+  color: var(--muted);
 }
 .series-grid {
   display: grid;
@@ -1062,22 +1070,6 @@ progress::-moz-progress-bar {
   .series-tile h3 {
     font-size: 15px;
   }
-  .cards {
-    gap: 21px 14px;
-  }
-
-  .caption strong {
-    font-size: 13px;
-  }
-  .caption small {
-    font-size: 11.5px;
-  }
-  .face {
-    border-radius: 10px;
-  }
-  .cards.density-2 {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-  }
 }
 @media (max-width: 1070px) {
   .mobile {
@@ -1145,14 +1137,6 @@ progress::-moz-progress-bar {
   .fan img {
     border: 3px solid white;
     border-radius: 10px;
-  }
-  .cards,
-  .cards.density-2 {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .cards.recent,
-  .cards.density-1 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .series-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1311,32 +1295,17 @@ progress::-moz-progress-bar {
   .link {
     font-size: 13px;
   }
-  .cards,
-  .cards.recent,
-  .cards.density-2,
-  .cards.compact-cards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 19px 11px;
+  .cards {
+    --card-min: 96px;
+    gap: 14px 9px;
   }
   .cards.density-1 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    --card-min: 145px;
+    gap: 18px 12px;
   }
-  .caption {
-    margin-top: 9px;
-  }
-
-  .caption small {
-    margin-top: 2px;
-  }
-  .quick-status,
-  .tick {
-    right: 6px;
-    bottom: 6px;
-  }
-  .quick-status .status,
-  .tick {
-    width: 23px;
-    height: 23px;
+  .cards.density-2 {
+    --card-min: 76px;
+    gap: 12px 6px;
   }
   .series-grid {
     grid-template-columns: 1fr;
@@ -1483,18 +1452,6 @@ progress::-moz-progress-bar {
   .hero h1 {
     font-size: 20px;
   }
-  .cards,
-  .cards.recent {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 21px 14px;
-  }
-  .cards.density-1 {
-    grid-template-columns: 1fr;
-  }
-  .cards.density-2 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .counters {
     inset: auto 9px 9px;
     padding: 10px 4px;
@@ -1504,14 +1461,6 @@ progress::-moz-progress-bar {
   }
   .counters span svg {
     width: 13px;
-  }
-  .quick-status {
-    right: 8px;
-    bottom: 8px;
-  }
-  .quick-status .status {
-    width: 25px;
-    height: 25px;
   }
   .hero h1 svg {
     width: 25px;

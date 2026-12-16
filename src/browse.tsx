@@ -88,7 +88,7 @@ function seriesMap(cards: Card[], groupFor: (c: Card) => string) {
 export function Home() {
   const { data, go, idx, show } = useApp()
   const summary = stats(data.cards, data.records)
-  const recent = [...data.cards].sort((a, b) => b.created - a.created).slice(0, 6)
+  const recent = [...data.cards].sort((a, b) => b.created - a.created).slice(0, 12)
   const cards = seriesMap(data.cards, (c) => idx.links(c).series)
   const newest = idx
     .list('series')
@@ -148,7 +148,7 @@ export function Home() {
           </button>
         </Section>
         {recent.length ? (
-          <div className="cards recent">
+          <div className={'cards density-' + data.settings.density}>
             {recent.map((c) => (
               <CardTile key={c.id} card={c} />
             ))}
@@ -447,7 +447,7 @@ export function EntityView({ id, pageKind }: { id: string; pageKind?: 'batch' | 
         )}
       </div>
       {cards.length > 0 && (
-        <div className={pageKind ? 'cards' : 'cards compact-cards'}>
+        <div className={pageKind ? 'cards density-' + data.settings.density : 'cards compact-cards'}>
           {cards.slice(0, pageKind ? limit : 8).map((c) => (
             <CardTile key={c.id} card={c} />
           ))}
