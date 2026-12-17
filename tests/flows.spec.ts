@@ -74,6 +74,34 @@ test('PNG sheet uses visible order, theme, captions and selected cards on mobile
   await page.screenshot({ path: 'test-results/sheet-mobile.png' })
   expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
 })
+test('PNG wraps complete long card names before the next row', async ({ page }) => {
+  const lib = fixture()
+  const name = '特別限定版 SuperLongNameWithoutAnySpaces123456789 最後一段'
+  lib.cards[0].main = name
+  lib.cards[0].names = [name]
+  lib.cards[0].created = Date.now() + 10000
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByText('製作圖鑑').click()
+  const modal = page.getByRole('dialog')
+  await expect(modal.getByAltText('圖鑑預覽')).toBeVisible()
+  await page.evaluate(() => {
+    const ctx = CanvasRenderingContext2D.prototype
+    const draw = ctx.fillText
+    const labels: string[] = []
+    Object.assign(window, { labels })
+    ctx.fillText = function (...args) {
+      labels.push(args[0])
+      draw.apply(this, args)
+    }
+  })
+  await modal.getByLabel('卡片標籤').selectOption('title')
+  await expect(modal.getByAltText('圖鑑預覽')).toBeVisible()
+  const labels = await page.evaluate(() => (window as unknown as { labels: string[] }).labels)
+  expect(labels.join('')).not.toContain('…')
+  expect(labels.join('').replace(/\s/g, '')).toContain(name.replace(/\s/g, ''))
+  await modal.getByAltText('圖鑑預覽').screenshot({ path: 'test-results/long-caption.png' })
+})
 test('90-card PNG fits ten columns and nine rows on one sheet', async ({ page }) => {
   const lib = fixture()
   lib.entities.find((e) => e.kind === 'channel')!.short = 'Tower Records (Shibuya)'

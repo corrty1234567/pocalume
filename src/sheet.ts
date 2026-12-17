@@ -136,8 +136,9 @@ function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptio
 }
 
 // Keep each label inside its own column, including long unbroken names.
-function caption(ctx: Pen, text: string, x: number, y: number) {
-  ctx.font = '800 29px ' + font
+const labelFont = '800 29px ' + font
+const lineHeight = 35
+function wrapCaption(ctx: Pen, text: string) {
   const lines: string[] = []
   let line = ''
   for (const part of text
@@ -148,24 +149,17 @@ function caption(ctx: Pen, text: string, x: number, y: number) {
       lines.push(line.trim())
       line = ''
     }
-    if (lines.length === 2) break
     if (!line && !part.trim()) continue
     for (const ch of part) {
       if (ctx.measureText(line + ch).width > cardWidth + 10) {
         lines.push(line)
         line = ''
-        if (lines.length === 2) break
       }
       line += ch
     }
   }
   if (line.trim()) lines.push(line.trim())
-  if (lines.length === 2 && lines.join('').replace(/\s/g, '') !== text.replace(/\s/g, '')) {
-    let tail = Array.from(lines[1])
-    while (tail.length && ctx.measureText(tail.join('') + '…').width > cardWidth + 10) tail.pop()
-    lines[1] = tail.join('') + '…'
-  }
-  lines.forEach((s, i) => ctx.fillText(s, x, y + i * 33, cardWidth + 10))
+  return lines
 }
 
 function labelFor(idx: Index, c: Card, mode: SheetOptions['label']) {
@@ -217,20 +211,6 @@ export async function renderSheet(
   const cols = Math.min(options.columns, cards.length)
   const rows = Math.ceil(cards.length / cols)
   const header = options.title.trim() ? 94 : 0
-  const textHeight = (options.label === 'none' ? 0 : 74) + (options.member ? 31 : 0)
-  const rowHeight = cardHeight + textHeight + 30
-  const w = 2 * margin + cols * (cardWidth + gap) - gap
-  const h = 2 * margin + header + rows * rowHeight - 30
-  const scale = Math.min(1.8, Math.sqrt(13_000_000 / (w * h)), 7600 / h)
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.round(w * scale)
-  canvas.height = Math.round(h * scale)
-  const ctx = canvas.getContext('2d', { alpha: false })
-  if (!ctx) throw Error('無法建立圖鑑，請縮小匯出範圍。')
-  ctx.scale(canvas.width / w, canvas.height / h)
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.imageSmoothingQuality = 'high'
   const labels = cards.map((c) => labelFor(idx, c, options.label))
   const members = cards.map((c) => (options.member ? idx.people(c) : ''))
   const sample = [options.title, ...labels, ...members, '尚無圖片'].join('')
@@ -240,6 +220,28 @@ export async function renderSheet(
     ),
   )
   signal.throwIfAborted()
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d', { alpha: false })
+  if (!ctx) throw Error('無法建立圖鑑，請縮小匯出範圍。')
+  ctx.font = labelFont
+  const lines = labels.map((label) => wrapCaption(ctx, label))
+  const memberHeight = options.member ? 31 : 0
+  const rowTop: number[] = []
+  let nextY = margin + header
+  for (let row = 0; row < rows; row++) {
+    rowTop.push(nextY)
+    const count = Math.max(...lines.slice(row * cols, (row + 1) * cols).map((text) => text.length))
+    nextY += cardHeight + memberHeight + (count ? 10 + count * lineHeight : 0) + 30
+  }
+  const w = 2 * margin + cols * (cardWidth + gap) - gap
+  const h = nextY + margin - 30
+  const scale = Math.min(1.8, Math.sqrt(13_000_000 / (w * h)), 7600 / h)
+  canvas.width = Math.round(w * scale)
+  canvas.height = Math.round(h * scale)
+  ctx.scale(canvas.width / w, canvas.height / h)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.imageSmoothingQuality = 'high'
   frame(ctx, w, h, edge, options)
   let next = 0,
     done = 0,
@@ -251,7 +253,7 @@ export async function renderSheet(
       const i = next++,
         c = cards[i]
       const x = margin + (i % cols) * (cardWidth + gap)
-      const y = margin + header + Math.floor(i / cols) * rowHeight
+      const y = rowTop[Math.floor(i / cols)]
       const center = x + cardWidth / 2
       const photo = options.back ? c.back : c.front
       let loaded = false
@@ -288,7 +290,10 @@ export async function renderSheet(
         pen.fillText(members[i], center, y + cardHeight + 23, cardWidth)
       }
       pen.fillStyle = t.ink
-      if (labels[i]) caption(pen, labels[i], center, y + cardHeight + 28 + (options.member ? 31 : 0))
+      pen.font = labelFont
+      lines[i].forEach((line, j) =>
+        pen.fillText(line, center, y + cardHeight + 28 + memberHeight + j * lineHeight, cardWidth + 10),
+      )
       progress(++done)
     }
   }
