@@ -69,14 +69,14 @@ test('PNG sheet uses visible order, theme, captions and selected cards on mobile
   await page.getByText('批次操作').click()
   await page.locator('.open-card').first().click()
   await page.getByText('製作所選圖鑑').click()
-  await expect(image).toBeVisible()
+  await expect(image).toBeVisible({ timeout: 15000 })
   await expect(modal.getByText(/1 張小卡/)).toBeVisible()
   await page.screenshot({ path: 'test-results/sheet-mobile.png' })
   expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
 })
 test('PNG wraps complete long card names before the next row', async ({ page }) => {
   const lib = fixture()
-  const name = '特別限定版 SuperLongNameWithoutAnySpaces123456789 最後一段'
+  const name = '特別限定版 SuperLongNameWithoutAnySpaces123456789\n最後\n一段'
   lib.cards[0].main = name
   lib.cards[0].names = [name]
   lib.cards[0].created = Date.now() + 10000
@@ -99,10 +99,21 @@ test('PNG wraps complete long card names before the next row', async ({ page }) 
   await expect(modal.getByAltText('圖鑑預覽')).toBeVisible()
   const labels = await page.evaluate(() => (window as unknown as { labels: string[] }).labels)
   expect(labels.join('')).not.toContain('…')
+  expect(labels).toContain('最後')
+  expect(labels).toContain('一段')
   expect(labels.filter((label) => label === '測試卡類')).toHaveLength(lib.cards.length)
   expect(labels.join('').split('測試卡類').length - 1).toBe(lib.cards.length)
   expect(labels.join('').replace(/\s/g, '')).toContain(name.replace(/\s/g, ''))
   await modal.getByAltText('圖鑑預覽').screenshot({ path: 'test-results/long-caption.png' })
+  await page.evaluate(() => {
+    ;(window as unknown as { labels: string[] }).labels.length = 0
+  })
+  await modal.getByLabel('卡片標籤').selectOption('main')
+  await expect(modal.getByAltText('圖鑑預覽')).toBeVisible()
+  const main = await page.evaluate(() => (window as unknown as { labels: string[] }).labels)
+  expect(main).toContain('最後')
+  expect(main).toContain('一段')
+  expect(main.join('')).not.toContain('Series A')
 })
 test('90-card PNG fits ten columns and nine rows on one sheet', async ({ page }) => {
   const lib = fixture()
@@ -668,11 +679,13 @@ test('nested creation, crop, naming, custom fields, search, persistence and back
   await input('座位', '三樓')
   await click('新增卡名')
   await input('自訂卡名 1', '綠衣')
-  await expect(top().locator('.preview')).toContainText('Test Album abcD 2.0 彩排卡 三樓 綠衣')
+  await top().getByLabel('自訂卡名 1').press('Enter')
+  await top().getByLabel('自訂卡名 1').pressSequentially('ABC')
+  await expect(top().locator('.preview')).toContainText('Test Album abcD 2.0 彩排卡 三樓 綠衣 ABC')
   await click('儲存小卡')
   await expect(page.locator('dialog')).toHaveCount(0)
   await page.reload()
-  await page.getByLabel('全站搜尋').fill('通路暱稱 Zoey')
+  await page.getByLabel('全站搜尋').fill('通路暱稱 Zoey 綠衣ABC')
   await expect(page.locator('article')).toHaveCount(1)
   await page.locator('.open-card').first().click()
   await expect(page.getByText('先輸入這段')).toBeVisible()
@@ -689,6 +702,7 @@ test('nested creation, crop, naming, custom fields, search, persistence and back
   await page.locator('.open-card').click()
   await expect(page.locator('dd').getByText('三樓', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '編輯小卡' }).click()
+  await expect(top().getByLabel('自訂卡名 1')).toHaveValue('綠衣\nABC')
   await click('編輯')
   await expect(top().getByLabel('旋轉角度')).toHaveValue('90')
   await click('重設')

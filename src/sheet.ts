@@ -43,7 +43,7 @@ export type SheetOptions = {
   title: string
   theme: number
   columns: number
-  label: 'short' | 'title' | 'withoutSeries' | 'none'
+  label: 'short' | 'title' | 'withoutSeries' | 'main' | 'none'
   member: boolean
   back: boolean
   owned: boolean
@@ -53,6 +53,7 @@ type Pen = CanvasRenderingContext2D
 const font = '"Nunito Variable", "Noto Sans TC Variable", sans-serif'
 const cardWidth = 220,
   cardHeight = 340,
+  cardRadius = 11,
   gap = 12
 export const rowsPerPage = 16
 
@@ -190,8 +191,9 @@ function wrapCaption(ctx: Pen, text: string) {
 
 function labelFor(idx: Index, c: Card, mode: SheetOptions['label']) {
   if (mode === 'none') return ''
+  if (mode === 'main') return c.main || c.names[0] || ''
   if (mode === 'title' || mode === 'withoutSeries')
-    return idx.title(c, { includeSeries: mode === 'title', includeType: false })
+    return idx.title(c, { includeSeries: mode === 'title', includeType: false, preserveBreaks: true })
   const batch = idx.get(c.batch)
   const short = [idx.channel(batch), batch?.name].filter((s) => s && s !== '不適用').join(' ')
   return short || c.main || c.names[0] || ''
@@ -209,7 +211,7 @@ async function drawPhoto(ctx: Pen, key: string, x: number, y: number, signal: Ab
     ctx.save()
     try {
       ctx.beginPath()
-      ctx.roundRect(x, y, cardWidth, cardHeight, 15)
+      ctx.roundRect(x, y, cardWidth, cardHeight, cardRadius)
       ctx.clip()
       const scale = Math.max(cardWidth / image.naturalWidth, cardHeight / image.naturalHeight)
       const w = image.naturalWidth * scale,
@@ -251,11 +253,11 @@ export async function renderSheet(
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw Error('無法建立圖鑑，請縮小匯出範圍。')
   ctx.font = labelFont
-  const lines = labels.map((label) => wrapCaption(ctx, label))
+  const lines = labels.map((label) => label.split(/\r?\n/).flatMap((line) => wrapCaption(ctx, line)))
   const memberHeight = options.member ? 23 : 0
   const tagHeight = 22
   const tagGap = 3
-  const textGap = 1
+  const textGap = 3
   const rowGap = 3
   const rowTop: number[] = []
   let nextY = margin + header
@@ -299,7 +301,7 @@ export async function renderSheet(
         }
       } else missing++
       if (!loaded) {
-        box(pen, x, y, cardWidth, cardHeight, 15, t.tint)
+        box(pen, x, y, cardWidth, cardHeight, cardRadius, t.tint)
         ornament(pen, center, y + 146, 34, options.theme === 0, t.accent + '80')
         pen.fillStyle = t.accent
         pen.font = '700 23px ' + font

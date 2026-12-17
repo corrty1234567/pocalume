@@ -273,9 +273,11 @@ function Names({ card, change }: { card: Card; change: (p: Partial<Card>) => voi
           新增卡名
         </button>
       </div>
+      {names.length > 0 && <small>按 Enter 指定 PNG 換行位置。輸出時請選「主要卡名」或完整卡名格式。</small>}
       {names.map((n, i) => (
         <div key={i} className="row tight name-row">
-          <input
+          <textarea
+            rows={2}
             placeholder="輸入卡名"
             aria-label={'自訂卡名 ' + (i + 1)}
             value={n}

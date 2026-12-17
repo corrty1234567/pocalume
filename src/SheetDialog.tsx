@@ -229,6 +229,7 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
               onChange={(e) => change({ label: e.target.value as SheetOptions['label'] })}
             >
               <option value="short">通路與批次</option>
+              <option value="main">主要卡名</option>
               <option value="title">完整卡名</option>
               <option value="withoutSeries">完整卡名（系列名稱除外）</option>
               <option value="none">不顯示卡名（保留卡類）</option>

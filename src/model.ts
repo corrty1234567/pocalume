@@ -220,17 +220,20 @@ export function makeIndex(entities: Entity[]) {
     return { group: get(c.series)?.group || '', series: c.series || '', type: c.type || '', channel: '' }
   }
   const fields = (source?: Pick<Entity, 'type'>) => get(source?.type)?.fields || []
-  function title(c: Card, { includeSeries = true, includeType = true } = {}) {
+  function title(c: Card, { includeSeries = true, includeType = true, preserveBreaks = false } = {}) {
     const source = links(c)
-    return join(
+    const main = c.main || c.names[0] || ''
+    const [first, ...rest] = preserveBreaks ? main.split(/\r?\n/) : [main]
+    const heading = join(
       c.batch
         ? batchName(get(c.batch), includeSeries, includeType)
         : join(includeSeries ? name(source.series) : '', includeType ? name(source.type) : ''),
       ...fields(source)
         .filter((f) => f.inTitle)
         .map((f) => display(c.values[f.id])),
-      c.main || c.names[0],
+      first,
     )
+    return [heading, ...rest].join('\n')
   }
   function people(c: Card) {
     return c.all ? '全團' : c.members.map(name).join('、')
