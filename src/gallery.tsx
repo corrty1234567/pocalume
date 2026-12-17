@@ -332,7 +332,6 @@ export function CardGrid({
   onSaved?: () => void
 }) {
   const { data, save, busy } = useApp()
-  const [limit, more] = useState(60)
   const [reverse, flip] = useState(false)
   const [draft, setDraft] = useState<string[] | null>(null)
   const [picked, pick] = useState<number | null>(null)
@@ -341,7 +340,6 @@ export function CardGrid({
   const [previousScope, setScope] = useState(scope)
   if (previousScope !== scope) {
     setScope(scope)
-    more(60)
     flip(false)
     setDraft(null)
   }
@@ -362,13 +360,12 @@ export function CardGrid({
   }, [cards, draft, reverse, bulk])
   const editing = !!draft && list !== cards && !bulk
   const lastStart = list.length - (multi?.size || 1)
-  const visible = list.slice(0, limit)
   const displayCards =
     editing && preview
       ? multi?.size
-        ? moveGroup(list, multi, preview.to, (c) => c.id).slice(0, limit)
-        : move(visible, preview.from, preview.to - preview.from)
-      : visible
+        ? moveGroup(list, multi, preview.to, (c) => c.id)
+        : move(list, preview.from, preview.to - preview.from)
+      : list
   useEffect(() => {
     if (!editing) {
       clearDrag()
@@ -431,8 +428,7 @@ export function CardGrid({
     d.moved = true
     if (multi?.size && !multi.has(list[d.from].id)) return
     const hit = landingIndex(e.currentTarget, e.clientX, e.clientY)
-    const target =
-      hit === undefined ? undefined : Math.min(hit, Math.max(0, visible.length - (multi?.size || 1)))
+    const target = hit === undefined ? undefined : Math.min(hit, lastStart)
     if (target !== d.target) {
       d.target = target
       setPreview(target === undefined ? null : { from: d.from, to: target })
@@ -659,11 +655,6 @@ export function CardGrid({
           />
         ))}
       </div>
-      {cards.length > limit && (
-        <button className="btn more-series" onClick={() => more(limit + 60)}>
-          顯示更多小卡
-        </button>
-      )}
     </>
   )
 }

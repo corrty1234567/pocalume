@@ -226,7 +226,7 @@ test('move selected cards as a block, preview, cancel and save on mobile', async
   await page.reload()
   await expect(names).toHaveText(['B1', 'A1', 'B2', 'A2'])
 })
-test('load thumbnails near the viewport and reverse beyond the first 60 cards', async ({ page }) => {
+test('show all cards immediately and load thumbnails near the viewport', async ({ page }) => {
   const lib = fixture()
   lib.cards = Array.from({ length: 75 }, (_, i) => ({
     ...lib.cards[0],
@@ -240,12 +240,13 @@ test('load thumbnails near the viewport and reverse beyond the first 60 cards', 
   await openWithState(page, lib)
   await page.goto('/#cards')
   await page.reload()
-  await expect(page.locator('.cards article')).toHaveCount(60)
+  await expect(page.locator('.cards article')).toHaveCount(75)
+  await expect(page.getByRole('button', { name: '顯示更多小卡' })).toHaveCount(0)
+  await expect(page.locator('.caption').last()).toContainText('No-74')
   await expect(page.locator('.open-card').first().locator('img')).toBeVisible()
   await expect(page.locator('.open-card').last().locator('img')).toHaveCount(0)
   await page.getByText('一鍵翻轉').click()
   await expect(page.locator('.caption').first()).toContainText('No-74')
-  await page.getByText('顯示更多小卡').click()
   await expect(page.locator('.caption').last()).toContainText('No-0')
   await page.locator('.open-card').last().scrollIntoViewIfNeeded()
   await expect(page.locator('.open-card').last().locator('img')).toBeVisible()
