@@ -81,11 +81,13 @@ export function CardTile({
   select,
   selected,
   rank,
+  landing,
 }: {
   card: Card
   select?: () => void
   selected?: boolean
   rank?: number
+  landing?: boolean
 }) {
   const { idx, data, show } = useApp()
   const title = idx.title(c)
@@ -110,11 +112,14 @@ export function CardTile({
   }
   const name = idx.people(c)
   return (
-    <article data-rank={rank ? rank - 1 : undefined} className={'tile ' + (selected ? 'selected' : '')}>
+    <article
+      data-rank={rank ? rank - 1 : undefined}
+      className={'tile ' + (landing ? 'drop-target' : selected ? 'selected' : '')}
+    >
       <div className="face">
         {link('open-card', <Picture defer photo={c.front} alt={name} />)}
         {rank ? (
-          <span className="rank">{rank}</span>
+          <span className="rank">{landing ? '第 ' + rank + ' 張' : rank}</span>
         ) : select ? (
           <button
             className={'tick ' + (selected ? 'on' : '')}
@@ -296,6 +301,24 @@ export function CardDetail({ id }: { id: string }) {
 }
 
 type BulkSelection = { ids: Set<string>; toggle: (id: string) => void }
+
+// Split the space between cells at the midpoint, including the gap between rows.
+function landingIndex(grid: HTMLElement, x: number, y: number) {
+  const hit = document.elementFromPoint(x, y)
+  if (!grid.contains(hit)) return
+  const tile = hit?.closest<HTMLElement>('[data-rank]')
+  if (tile) return Number(tile.dataset.rank)
+  const first = grid.firstElementChild?.getBoundingClientRect()
+  if (!first) return
+  const style = getComputedStyle(grid)
+  const dx = parseFloat(style.columnGap)
+  const dy = parseFloat(style.rowGap)
+  const columns = Math.round((grid.clientWidth + dx) / (first.width + dx))
+  const col = Math.floor((x - first.left + dx / 2) / (first.width + dx))
+  const row = Math.floor((y - first.top + dy / 2) / (first.height + dy))
+  return Math.min(row * columns + col, grid.childElementCount - 1)
+}
+
 export function CardGrid({
   cards,
   scope,
@@ -320,9 +343,15 @@ export function CardGrid({
     flip(false)
     setDraft(null)
   }
-  const drag = useRef<{ from: number; x: number; y: number; target?: HTMLElement; moved: boolean } | null>(
-    null,
-  )
+  const [preview, setPreview] = useState<{ from: number; to: number } | null>(null)
+  const drag = useRef<{
+    pointer: number
+    from: number
+    x: number
+    y: number
+    target?: number
+    moved: boolean
+  } | null>(null)
   const list = useMemo(() => {
     if (!draft || bulk) return reverse ? [...cards].reverse() : cards
     const byId = new Map(cards.map((c) => [c.id, c]))
@@ -330,8 +359,11 @@ export function CardGrid({
     return draft.map((id) => byId.get(id)!)
   }, [cards, draft, reverse, bulk])
   const editing = !!draft && list !== cards && !bulk
+  const visible = list.slice(0, limit)
+  const displayCards = editing && preview ? move(visible, preview.from, preview.to - preview.from) : visible
   useEffect(() => {
     if (!editing) {
+      clearDrag()
       setDraft(null)
       pick(null)
       setPosition('')
@@ -350,19 +382,26 @@ export function CardGrid({
     } else place(picked, i)
   }
   function clearDrag() {
-    drag.current?.target?.classList.remove('drop-target')
     drag.current = null
+    setPreview(null)
   }
-  function pointerMove(e: React.PointerEvent) {
+  useEffect(() => {
+    if (!editing) return
+    function cancel(e: KeyboardEvent) {
+      if (e.key === 'Escape') clearDrag()
+    }
+    window.addEventListener('keydown', cancel)
+    return () => window.removeEventListener('keydown', cancel)
+  }, [editing])
+  function pointerMove(e: React.PointerEvent<HTMLDivElement>) {
     const d = drag.current
-    if (!d || (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5)) return
+    if (!d || d.pointer !== e.pointerId || (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5))
+      return
     d.moved = true
-    const tile = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-rank]')
-    const target = tile && e.currentTarget.contains(tile) ? tile : undefined
+    const target = landingIndex(e.currentTarget, e.clientX, e.clientY)
     if (target !== d.target) {
-      d.target?.classList.remove('drop-target')
       d.target = target
-      target?.classList.add('drop-target')
+      setPreview(target === undefined ? null : { from: d.from, to: target })
     }
   }
   async function commit() {
@@ -418,7 +457,11 @@ export function CardGrid({
                 儲存順序
               </button>
               {picked === null ? (
-                <small>拖曳卡面，或依序點選小卡和目標位置。</small>
+                <small role="status">
+                  {preview
+                    ? '第 ' + (preview.from + 1) + ' 張 → 第 ' + (preview.to + 1) + ' 張，放開即可移動'
+                    : '拖曳卡面，或依序點選小卡和目標位置。'}
+                </small>
               ) : (
                 <form
                   className="row tight"
@@ -462,8 +505,10 @@ export function CardGrid({
                 if (!e.isPrimary || e.button !== 0 || busy) return
                 const face = (e.target as Element).closest<HTMLElement>('.open-card')
                 if (!face) return
-                face.setPointerCapture(e.pointerId)
+                // Tiles move during preview. Keep capture on their stable parent.
+                e.currentTarget.setPointerCapture(e.pointerId)
                 drag.current = {
+                  pointer: e.pointerId,
                   from: Number(face.closest<HTMLElement>('[data-rank]')!.dataset.rank),
                   x: e.clientX,
                   y: e.clientY,
@@ -473,25 +518,31 @@ export function CardGrid({
             : undefined
         }
         onPointerMove={editing ? pointerMove : undefined}
-        onPointerCancel={clearDrag}
+        onPointerCancel={(e) => {
+          if (e.pointerId === drag.current?.pointer) clearDrag()
+        }}
+        onLostPointerCapture={(e) => {
+          if (e.pointerId === drag.current?.pointer) clearDrag()
+        }}
         onPointerUp={
           editing
             ? (e) => {
                 const d = drag.current
-                if (!d) return
+                if (!d || d.pointer !== e.pointerId) return
                 pointerMove(e)
-                if (d.moved && d.target) place(d.from, Number(d.target.dataset.rank))
+                if (d.moved && d.target !== undefined) place(d.from, d.target)
                 else if (!d.moved) tap(d.from)
                 clearDrag()
               }
             : undefined
         }
       >
-        {list.slice(0, limit).map((card, i) => (
+        {displayCards.map((card, i) => (
           <CardTile
             key={card.id}
             card={card}
-            selected={editing ? picked === i : bulk?.ids.has(card.id)}
+            selected={editing ? !preview && picked === i : bulk?.ids.has(card.id)}
+            landing={editing && preview?.to === i}
             rank={editing ? i + 1 : undefined}
             select={editing ? () => tap(i) : bulk ? () => bulk.toggle(card.id) : undefined}
           />

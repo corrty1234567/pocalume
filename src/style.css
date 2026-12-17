@@ -747,13 +747,34 @@ section > .section {
   touch-action: none;
   user-select: none;
 }
-.arranging .open-card:active {
+.arranging:has(.drop-target),
+.arranging:has(.drop-target) button {
   cursor: grabbing;
-  opacity: 0.6;
+}
+.arranging .caption strong {
+  min-height: 2.64em;
+}
+.arranging .tile:hover .face {
+  transform: none;
 }
 .arranging .drop-target .face {
-  outline: 3px dashed var(--accent);
+  outline: 3px solid var(--bright);
   outline-offset: 2px;
+  box-shadow: 0 4px 16px #7956ed55;
+  background: var(--soft);
+}
+.drop-target .open-card {
+  opacity: 0.65;
+}
+.drop-target .rank {
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 100%;
+  background: #603acb;
+  color: white;
+  font-size: clamp(11px, 10cqi, 14px);
+  padding: 3px 7px;
 }
 .rank {
   pointer-events: none;

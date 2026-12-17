@@ -134,6 +134,46 @@ test('reverse the entire result, drag, tap, jump and persist the custom order', 
   await page.getByLabel('全站搜尋').fill('')
   await expect(names).toHaveText(['A2', 'B1', 'A1', 'B2'])
 })
+test('preview the final order across rows, cancel or drop at the shown rank', async ({ page }) => {
+  const lib = fixture()
+  lib.cards.forEach((c, i) => {
+    c.created = 10 - i
+    c.order = i
+  })
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.setViewportSize({ width: 390, height: 940 })
+  await page.getByRole('button', { name: '自由排序' }).click()
+  const names = page.locator('.caption small')
+  const target = page.locator('.drop-target .rank')
+  const point = async (i: number) => {
+    const rect = (await page.locator('.open-card').nth(i).boundingBox())!
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2, { steps: 5 })
+  }
+  await point(0)
+  await page.mouse.down()
+  await point(3)
+  await expect(target).toHaveText('第 4 張')
+  await expect(names).toHaveText(['A2', 'B1', 'B2', 'A1'])
+  await page.screenshot({ path: 'test-results/drop-preview.png' })
+  await page.mouse.up()
+  await expect(target).toHaveCount(0)
+  await expect(names).toHaveText(['A2', 'B1', 'B2', 'A1'])
+  await point(3)
+  await page.mouse.down()
+  await point(0)
+  await expect(target).toHaveText('第 1 張')
+  await expect(names).toHaveText(['A1', 'A2', 'B1', 'B2'])
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(target).toHaveCount(0)
+  await expect(names).toHaveText(['A2', 'B1', 'B2', 'A1'])
+  await point(3)
+  await page.mouse.down()
+  await point(0)
+  await page.mouse.up()
+  await expect(names).toHaveText(['A1', 'A2', 'B1', 'B2'])
+})
 test('load thumbnails near the viewport and reverse beyond the first 60 cards', async ({ page }) => {
   const lib = fixture()
   lib.cards = Array.from({ length: 75 }, (_, i) => ({
