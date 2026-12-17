@@ -51,6 +51,7 @@ test('PNG sheet uses visible order, theme, captions and selected cards on mobile
   await modal.getByLabel('圖鑑標題').fill('小卡收藏')
   await modal.getByText('紫夜星光').click()
   await modal.getByLabel('卡片標籤').selectOption('title')
+  await modal.getByLabel('卡片標籤').selectOption({ label: '完整卡名（系列名稱除外）' })
   await modal.getByText('顯示成員').click()
   await modal.getByText('使用卡背').click()
   await expect(modal.getByText(/1 張缺少背面/)).toBeVisible()

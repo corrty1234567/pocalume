@@ -230,6 +230,7 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
             >
               <option value="short">通路與批次</option>
               <option value="title">完整卡名</option>
+              <option value="withoutSeries">完整卡名（系列名稱除外）</option>
               <option value="none">不顯示</option>
             </select>
           </label>

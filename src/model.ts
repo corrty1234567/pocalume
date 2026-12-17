@@ -195,8 +195,8 @@ export function makeIndex(entities: Entity[]) {
   ) as Record<Kind, Entity[]>
   const list = (k: Kind) => lists[k]
   const channel = (b?: Entity) => get(b?.channel)?.short || name(b?.channel)
-  function batchName(b?: Entity) {
-    return b ? join(name(b.series), channel(b), b.name, name(b.type)) : ''
+  function batchName(b?: Entity, includeSeries = true) {
+    return b ? join(includeSeries ? name(b.series) : '', channel(b), b.name, name(b.type)) : ''
   }
   const label = (e: Entity) => (e.kind === 'batch' ? name(e.group) + '｜' + batchName(e) : e.name)
   const menus = new Map<Kind, Entity[]>()
@@ -218,10 +218,12 @@ export function makeIndex(entities: Entity[]) {
     return { group: get(c.series)?.group || '', series: c.series || '', type: c.type || '', channel: '' }
   }
   const fields = (source?: Pick<Entity, 'type'>) => get(source?.type)?.fields || []
-  function title(c: Card) {
+  function title(c: Card, { includeSeries = true } = {}) {
     const source = links(c)
     return join(
-      c.batch ? batchName(get(c.batch)) : join(name(source.series), name(source.type)),
+      c.batch
+        ? batchName(get(c.batch), includeSeries)
+        : join(includeSeries ? name(source.series) : '', name(source.type)),
       ...fields(source)
         .filter((f) => f.inTitle)
         .map((f) => display(c.values[f.id])),

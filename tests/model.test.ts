@@ -47,6 +47,7 @@ test('cards can reference a series and type without a batch or channel', () => {
   assert.equal(cardError({ ...direct, type: '' }, idx), '請選擇卡類')
   assert.match(cardError({ ...direct, members: lib.cards[2].members }, idx), /成員與團體不符/)
   assert.equal(idx.title(direct), 'Series A 測試卡類')
+  assert.equal(idx.title(direct, { includeSeries: false }), '測試卡類')
   assert.ok(idx.search(direct).includes(normalize('Group A')))
   assert.ok(!idx.search(direct).includes(normalize('Store A')))
   assert.ok(matches(idx, direct, { batch: '-', series, type, group, category: '專輯' }, '未收藏'))
@@ -145,6 +146,7 @@ test('required custom values, valid options and ordered naming', () => {
   card.names = ['限定版']
   assert.equal(cardError(card, idx), '')
   assert.equal(idx.title(card), 'Series A sa 2.0 測試卡類 2026-02-20 晚場 限定版')
+  assert.equal(idx.title(card, { includeSeries: false }), 'sa 2.0 測試卡類 2026-02-20 晚場 限定版')
   b.fieldDefaults = { site: '午場', 'event-date': '2026-05-05' }
   assert.equal(defaults(c, b, idx).values.site, '午場')
   assert.equal(defaults(card, b, idx).values.site, '晚場')

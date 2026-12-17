@@ -43,7 +43,7 @@ export type SheetOptions = {
   title: string
   theme: number
   columns: number
-  label: 'short' | 'title' | 'none'
+  label: 'short' | 'title' | 'withoutSeries' | 'none'
   member: boolean
   back: boolean
   owned: boolean
@@ -171,6 +171,7 @@ function caption(ctx: Pen, text: string, x: number, y: number) {
 function labelFor(idx: Index, c: Card, mode: SheetOptions['label']) {
   if (mode === 'none') return ''
   if (mode === 'title') return idx.title(c)
+  if (mode === 'withoutSeries') return idx.title(c, { includeSeries: false })
   const batch = idx.get(c.batch)
   const short = [idx.channel(batch), batch?.name].filter((s) => s && s !== '不適用').join(' ')
   return short || c.main || c.names[0] || idx.name(idx.links(c).type)
