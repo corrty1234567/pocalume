@@ -153,6 +153,17 @@ export function move<T>(items: T[], i: number, by: number) {
   if (i >= 0 && i + by >= 0 && i + by < a.length) a.splice(i + by, 0, ...a.splice(i, 1))
   return a
 }
+// The destination is the first final slot, independent of the order of selection.
+export function moveGroup<T>(items: T[], selected: Set<string>, start: number, id: (item: T) => string) {
+  const block: T[] = []
+  const rest: T[] = []
+  for (const item of items) {
+    if (selected.has(id(item))) block.push(item)
+    else rest.push(item)
+  }
+  const at = Math.max(0, Math.min(start, rest.length))
+  return [...rest.slice(0, at), ...block, ...rest.slice(at)]
+}
 const collator = new Intl.Collator('zh-Hant', { numeric: true, sensitivity: 'base' })
 export const compare = collator.compare
 export const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.order

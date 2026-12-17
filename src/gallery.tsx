@@ -30,6 +30,7 @@ import {
   kinds,
   matches,
   move,
+  moveGroup,
   orderCards,
   normalize,
   stats,
@@ -300,7 +301,7 @@ export function CardDetail({ id }: { id: string }) {
   )
 }
 
-type BulkSelection = { ids: Set<string>; toggle: (id: string) => void }
+type BulkSelection = { ids: Set<string>; toggle: (id: string) => void; finish: () => void }
 
 // Split the space between cells at the midpoint, including the gap between rows.
 function landingIndex(grid: HTMLElement, x: number, y: number) {
@@ -335,6 +336,7 @@ export function CardGrid({
   const [reverse, flip] = useState(false)
   const [draft, setDraft] = useState<string[] | null>(null)
   const [picked, pick] = useState<number | null>(null)
+  const [multi, setMulti] = useState<Set<string> | null>(null)
   const [position, setPosition] = useState('')
   const [previousScope, setScope] = useState(scope)
   if (previousScope !== scope) {
@@ -359,27 +361,56 @@ export function CardGrid({
     return draft.map((id) => byId.get(id)!)
   }, [cards, draft, reverse, bulk])
   const editing = !!draft && list !== cards && !bulk
+  const lastStart = list.length - (multi?.size || 1)
   const visible = list.slice(0, limit)
-  const displayCards = editing && preview ? move(visible, preview.from, preview.to - preview.from) : visible
+  const displayCards =
+    editing && preview
+      ? multi?.size
+        ? moveGroup(list, multi, preview.to, (c) => c.id).slice(0, limit)
+        : move(visible, preview.from, preview.to - preview.from)
+      : visible
   useEffect(() => {
     if (!editing) {
       clearDrag()
       setDraft(null)
+      setMulti(null)
       pick(null)
       setPosition('')
     }
   }, [editing])
   function place(from: number, to: number) {
     if (busy || !draft || to < 0 || to >= cards.length) return
-    setDraft(move(draft, from, to - from))
+    if (multi?.size) {
+      setDraft(moveGroup(draft, multi, to, (id) => id))
+      setMulti(new Set())
+    } else setDraft(move(draft, from, to - from))
     pick(null)
     setPosition('')
   }
   function tap(i: number) {
+    if (multi) {
+      const next = new Set(multi)
+      const id = list[i].id
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      setMulti(next)
+      setPosition('')
+      return
+    }
     if (picked === null || picked === i) {
       pick(picked === i ? null : i)
       setPosition('')
     } else place(picked, i)
+  }
+  function toggleMulti() {
+    const selected = bulk
+      ? new Set(list.filter((c) => bulk.ids.has(c.id)).map((c) => c.id))
+      : new Set<string>()
+    bulk?.finish()
+    if (!draft) setDraft(list.map((c) => c.id))
+    setMulti(multi ? null : selected)
+    pick(null)
+    setPosition('')
   }
   function clearDrag() {
     drag.current = null
@@ -398,7 +429,10 @@ export function CardGrid({
     if (!d || d.pointer !== e.pointerId || (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5))
       return
     d.moved = true
-    const target = landingIndex(e.currentTarget, e.clientX, e.clientY)
+    if (multi?.size && !multi.has(list[d.from].id)) return
+    const hit = landingIndex(e.currentTarget, e.clientX, e.clientY)
+    const target =
+      hit === undefined ? undefined : Math.min(hit, Math.max(0, visible.length - (multi?.size || 1)))
     if (target !== d.target) {
       d.target = target
       setPreview(target === undefined ? null : { from: d.from, to: target })
@@ -426,6 +460,12 @@ export function CardGrid({
   }
   return (
     <>
+      {bulk && bulk.ids.size > 0 && cards.length > 1 && (
+        <button className="btn soft" disabled={busy} onClick={toggleMulti}>
+          <Grip />
+          批量移動
+        </button>
+      )}
       {!bulk && cards.length > 1 && (
         <div className={'row wrap order-tools' + (editing ? ' panel selectbar' : '')}>
           <button
@@ -442,6 +482,15 @@ export function CardGrid({
             <ArrowDownUp />
             一鍵翻轉
           </button>
+          <button
+            className={'btn' + (multi ? ' soft' : '')}
+            aria-pressed={!!multi}
+            disabled={busy}
+            onClick={toggleMulti}
+          >
+            <Grip />
+            批量移動
+          </button>
           {reverse && !editing && (
             <button className="btn soft" disabled={busy} onClick={commit}>
               儲存順序
@@ -456,7 +505,67 @@ export function CardGrid({
                 <Check />
                 儲存順序
               </button>
-              {picked === null ? (
+              {multi ? (
+                <div className="multi-tools stack snug">
+                  <div className="row wrap tight">
+                    <strong>已選 {multi.size} 張</strong>
+                    {multi.size > 0 && (
+                      <button
+                        className="link"
+                        disabled={busy}
+                        onClick={() => {
+                          setMulti(new Set())
+                          setPosition('')
+                        }}
+                      >
+                        清除選取
+                      </button>
+                    )}
+                    <small role="status">
+                      {preview && multi.size
+                        ? '移到第 ' + (preview.to + 1) + ' 至 ' + (preview.to + multi.size) + ' 張'
+                        : '點選多張，再拖曳任一已選卡面。'}
+                    </small>
+                  </div>
+                  {multi.size > 0 && (
+                    <form
+                      className="row wrap tight"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        place(0, Number(position) - 1)
+                      }}
+                    >
+                      <label>
+                        從第{' '}
+                        <input
+                          type="number"
+                          aria-label="起始位置"
+                          min={1}
+                          max={lastStart + 1}
+                          required
+                          value={position}
+                          onChange={(e) => setPosition(e.target.value)}
+                        />{' '}
+                        張起
+                      </label>
+                      <button className="btn soft" disabled={busy}>
+                        移動
+                      </button>
+                      <button type="button" className="btn" disabled={busy} onClick={() => place(0, 0)}>
+                        置頂
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={busy}
+                        onClick={() => place(0, lastStart)}
+                      >
+                        置底
+                      </button>
+                    </form>
+                  )}
+                </div>
+              ) : picked === null ? (
                 <small role="status">
                   {preview
                     ? '第 ' + (preview.from + 1) + ' 張 → 第 ' + (preview.to + 1) + ' 張，放開即可移動'
@@ -541,8 +650,10 @@ export function CardGrid({
           <CardTile
             key={card.id}
             card={card}
-            selected={editing ? !preview && picked === i : bulk?.ids.has(card.id)}
-            landing={editing && preview?.to === i}
+            selected={
+              editing ? !preview && (multi ? multi.has(card.id) : picked === i) : bulk?.ids.has(card.id)
+            }
+            landing={editing && !!preview && i >= preview.to && i < preview.to + (multi?.size || 1)}
             rank={editing ? i + 1 : undefined}
             select={editing ? () => tap(i) : bulk ? () => bulk.toggle(card.id) : undefined}
           />
@@ -742,6 +853,7 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
             selection
               ? {
                   ids: selection,
+                  finish: () => select(null),
                   toggle: (id) => {
                     const next = new Set(selection)
                     if (next.has(id)) next.delete(id)

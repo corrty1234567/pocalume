@@ -733,6 +733,19 @@ section > .section {
 .order-tools.selectbar {
   padding: 10px;
 }
+.multi-tools {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+.multi-tools .link {
+  font-size: 13px;
+}
+.multi-tools small {
+  flex: 1 0 100%;
+}
+.multi-tools input {
+  width: 60px;
+}
 .order-tools .btn {
   font-size: 13px;
   padding: 7px 11px;
@@ -793,6 +806,10 @@ section > .section {
   background: var(--bright);
 }
 @media (max-width: 420px) {
+  .order-tools.selectbar {
+    gap: 6px;
+    padding: 8px;
+  }
   .order-tools .btn {
     padding: 6px 8px;
   }
