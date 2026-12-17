@@ -53,7 +53,7 @@ type Pen = CanvasRenderingContext2D
 const font = '"Nunito Variable", "Noto Sans TC Variable", sans-serif'
 const cardWidth = 220,
   cardHeight = 340,
-  gap = 34
+  gap = 26
 export const rowsPerPage = 16
 
 function box(ctx: Pen, x: number, y: number, w: number, h: number, r: number, fill: string) {
@@ -136,8 +136,8 @@ function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptio
 }
 
 // Keep each label inside its own column, including long unbroken names.
-const labelFont = '800 29px ' + font
-const lineHeight = 35
+const labelFont = '800 27px ' + font
+const lineHeight = 31
 function wrapCaption(ctx: Pen, text: string) {
   const lines: string[] = []
   let line = ''
@@ -226,18 +226,21 @@ export async function renderSheet(
   if (!ctx) throw Error('無法建立圖鑑，請縮小匯出範圍。')
   ctx.font = labelFont
   const lines = labels.map((label) => wrapCaption(ctx, label))
-  const memberHeight = options.member ? 31 : 0
-  const tagHeight = 36
-  const tagSpace = tagHeight + 12
+  const memberHeight = options.member ? 27 : 0
+  const tagHeight = 29
+  const tagGap = 6
+  const textGap = 4
+  const rowGap = 14
   const rowTop: number[] = []
   let nextY = margin + header
   for (let row = 0; row < rows; row++) {
     rowTop.push(nextY)
     const count = Math.max(...lines.slice(row * cols, (row + 1) * cols).map((text) => text.length))
-    nextY += cardHeight + tagSpace + memberHeight + (count ? 10 + count * lineHeight : 0) + 30
+    nextY +=
+      cardHeight + tagGap + tagHeight + memberHeight + (count ? textGap + count * lineHeight : 0) + rowGap
   }
   const w = 2 * margin + cols * (cardWidth + gap) - gap
-  const h = nextY + margin - 30
+  const h = nextY + margin - rowGap
   const scale = Math.min(1.8, Math.sqrt(13_000_000 / (w * h)), 7600 / h)
   canvas.width = Math.round(w * scale)
   canvas.height = Math.round(h * scale)
@@ -287,8 +290,8 @@ export async function renderSheet(
         pen.lineTo(x + cardWidth - 20, y + cardHeight - 39)
         pen.stroke()
       }
-      const tagY = y + cardHeight + 12
-      pen.font = '800 22px ' + font
+      const tagY = y + cardHeight + tagGap
+      pen.font = '800 20px ' + font
       const tagWidth = Math.min(cardWidth, Math.ceil(pen.measureText(types[i]).width) + 30)
       box(pen, center - tagWidth / 2, tagY, tagWidth, tagHeight, tagHeight / 2, t.tint)
       pen.fillStyle = t.accent
@@ -296,13 +299,13 @@ export async function renderSheet(
       const textY = tagY + tagHeight
       if (options.member) {
         pen.fillStyle = t.accent
-        pen.font = '700 24px ' + font
-        pen.fillText(members[i], center, textY + 23, cardWidth)
+        pen.font = '700 22px ' + font
+        pen.fillText(members[i], center, textY + textGap + memberHeight / 2, cardWidth)
       }
       pen.fillStyle = t.ink
       pen.font = labelFont
       lines[i].forEach((line, j) =>
-        pen.fillText(line, center, textY + 28 + memberHeight + j * lineHeight, cardWidth + 10),
+        pen.fillText(line, center, textY + textGap + memberHeight + (j + 0.5) * lineHeight, cardWidth + 10),
       )
       progress(++done)
     }

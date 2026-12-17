@@ -131,7 +131,7 @@ test('90-card PNG fits ten columns and nine rows on one sheet', async ({ page })
   expect(width).toBeGreaterThan(2400)
   expect(height).toBeGreaterThan(3700)
   await modal.getByLabel('放大圖鑑').click()
-  await page.screenshot({ path: 'test-results/sheet-90.png' })
+  await page.screenshot({ path: 'test-results/sheet-90.png', animations: 'disabled' })
 })
 test('PNG sheet paginates a large gallery and exports all pages', async ({ page }) => {
   const lib = fixture()
