@@ -26,14 +26,16 @@ export function CustomValue({
   value,
   onChange,
   initial = false,
+  optional = false,
 }: {
   field: Field
   value: string
   onChange: (s: string) => void
   initial?: boolean
+  optional?: boolean
 }) {
   const label = initial ? '預設值' : f.name
-  const required = !initial && f.required
+  const required = !initial && !optional && f.required
   const vals = value ? value.split('\n') : []
   return (
     <div className="stack snug">
@@ -174,7 +176,10 @@ export function EntityForm({ kind, initial, copy, group = '', series = '', after
     fail('')
   }
   const fields = (fields: Field[]) => patch({ fields })
-  const select = (k: Kind, id: string) => patch(k === 'group' ? { group: id, series: '' } : { [k]: id })
+  const select = (k: Kind, id: string) => {
+    if (k === 'type' && e.type !== id) patch({ type: id, fieldDefaults: {} })
+    else patch(k === 'group' ? { group: id, series: '' } : { [k]: id })
+  }
   function rel(k: 'group' | 'series' | 'channel' | 'type') {
     return (
       <EntityPick
@@ -223,9 +228,14 @@ export function EntityForm({ kind, initial, copy, group = '', series = '', after
     const dup = kind === 'batch' && idx.list('batch').some((r) => sameBatch(entity, r))
     const changed =
       editing &&
-      data.cards.some((c, i) =>
+      (data.cards.some((c, i) =>
         Object.keys(c.values).some((key) => c.values[key] && !Object.hasOwn(lib.cards[i].values, key)),
-      )
+      ) ||
+        data.entities.some((x, i) =>
+          Object.entries(x.fieldDefaults ?? {}).some(
+            ([id, v]) => v && !Object.hasOwn(lib.entities[i].fieldDefaults ?? {}, id),
+          ),
+        ))
     if (dup || changed)
       show(
         <Confirm
@@ -234,7 +244,7 @@ export function EntityForm({ kind, initial, copy, group = '', series = '', after
           action={() => commit(lib, entity)}
         >
           {dup ? '已有相同團體、系列、通路、卡類與名稱的批次。' : ''}
-          {changed ? '變更後會移除部分小卡原有的自訂欄位內容。建議先匯出備份。' : ''}
+          {changed ? '變更後會移除部分小卡或批次原有的自訂欄位內容。建議先匯出備份。' : ''}
         </Confirm>,
       )
     else void commit(lib, entity)
@@ -250,6 +260,25 @@ export function EntityForm({ kind, initial, copy, group = '', series = '', after
               {rel('channel')}
               {rel('type')}
             </div>
+            {idx.fields(e).length > 0 && (
+              <section className="panel stack">
+                <div>
+                  <h3>卡類自訂欄位</h3>
+                  <small>
+                    新小卡會自動帶入這些值，每張都能再修改。必填欄位可留到新增小卡時再填。已儲存的小卡不受影響。
+                  </small>
+                </div>
+                {idx.fields(e).map((f) => (
+                  <CustomValue
+                    key={f.id}
+                    field={f}
+                    optional
+                    value={e.fieldDefaults?.[f.id] ?? f.initial}
+                    onChange={(v) => patch({ fieldDefaults: { ...e.fieldDefaults, [f.id]: v } })}
+                  />
+                ))}
+              </section>
+            )}
           </>
         )}
         <Input

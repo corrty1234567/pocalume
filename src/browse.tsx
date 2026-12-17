@@ -19,6 +19,7 @@ import {
 import {
   compare,
   byOrder,
+  display,
   contains,
   kinds,
   matches,
@@ -406,6 +407,19 @@ export function EntityView({ id, pageKind }: { id: string; pageKind?: 'batch' | 
           </div>
         </div>
         {e.notes && <p>{e.notes}</p>}
+        {e.kind === 'batch' && idx.fields(e).length > 0 && (
+          <section>
+            <h3>新小卡的預設值</h3>
+            <dl>
+              {idx.fields(e).map((f) => (
+                <div key={f.id}>
+                  <dt>{f.name}</dt>
+                  <dd>{display(e.fieldDefaults?.[f.id] ?? f.initial) || '未填寫'}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
         <Progress items={cards} />
         {sections.map((k) => {
           const children = idx.list(k).filter((x) => x.group === id)

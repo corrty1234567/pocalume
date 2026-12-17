@@ -21,6 +21,15 @@ export function validate(data: Library) {
     )
       invalid()
     ids.add(e.id)
+    if (
+      e.fieldDefaults !== undefined &&
+      (e.kind !== 'batch' ||
+        !e.fieldDefaults ||
+        typeof e.fieldDefaults !== 'object' ||
+        Array.isArray(e.fieldDefaults) ||
+        !validStrings(Object.values(e.fieldDefaults)))
+    )
+      invalid()
     for (const f of e.fields) {
       if (!validKey(f.id) || !validStrings(f.options) || !validStrings([f.name, f.help, f.initial])) invalid()
     }

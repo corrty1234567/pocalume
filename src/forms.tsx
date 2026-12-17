@@ -15,7 +15,6 @@ import {
   type Collection,
   type Entity,
   type Filters,
-  type Index,
   type Status,
 } from './model'
 import {
@@ -361,10 +360,6 @@ export function RecordForm({ card }: { card: Card }) {
     </Modal>
   )
 }
-function prepared(c: Card, b: Entity, idx: Index) {
-  const selected = defaults(c, b, idx)
-  return { ...selected, members: selected.members.filter((id) => idx.get(id)?.group === b.group) }
-}
 type Draft = { c: Card; r: Collection }
 export function CardForm({
   initial,
@@ -389,7 +384,8 @@ export function CardForm({
         ? { ...initial, id: card.id, created: card.created }
         : { ...card, series: seriesId, type: typeId }
     return {
-      c: idx.get(batchId) ? prepared(c, idx.get(batchId)!, idx) : c,
+      c:
+        idx.get(batchId)?.kind === 'batch' ? { ...c, batch: batchId, series: undefined, type: undefined } : c,
       r: edit ? data.records[c.id] || emptyRecord() : emptyRecord(),
     }
   }

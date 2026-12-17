@@ -145,6 +145,13 @@ test('required custom values, valid options and ordered naming', () => {
   card.names = ['限定版']
   assert.equal(cardError(card, idx), '')
   assert.equal(idx.title(card), 'Series A sa 2.0 測試卡類 2026-02-20 晚場 限定版')
+  b.fieldDefaults = { site: '午場', 'event-date': '2026-05-05' }
+  assert.equal(defaults(c, b, idx).values.site, '午場')
+  assert.equal(defaults(card, b, idx).values.site, '晚場')
+  assert.equal(cardError(defaults(c, b, idx), idx), '')
+  assert.equal(defaults({ ...c, values: { site: '' } }, b, idx).values.site, '')
+  b.fieldDefaults.site = '無效'
+  assert.throws(() => reconcile(lib), /場次/)
   card.values.site = '不存在'
   assert.match(cardError(card, idx), /場次/)
 })

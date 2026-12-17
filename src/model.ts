@@ -55,6 +55,7 @@ export type Entity = {
   notes: string
   image?: Photo
   fields: Field[]
+  fieldDefaults?: Record<string, string>
 }
 export type Card = {
   id: string
@@ -353,7 +354,7 @@ export function defaults(c: Card, b: Entity | undefined, idx: Index): Card {
     delete next.type
   }
   next.values = Object.fromEntries(
-    idx.fields(idx.links(next)).map((f) => [f.id, c.values[f.id] ?? f.initial]),
+    idx.fields(idx.links(next)).map((f) => [f.id, c.values[f.id] ?? b?.fieldDefaults?.[f.id] ?? f.initial]),
   )
   return next
 }
@@ -367,6 +368,10 @@ export function entityError(e: Entity, idx: Index) {
       return '請選擇相同團體的系列'
     if (idx.get(e.type)?.kind !== 'type') return '請選擇卡類'
     if (e.channel && idx.get(e.channel)?.kind !== 'channel') return '請檢查所屬通路'
+    for (const f of idx.fields(e)) {
+      const v = e.fieldDefaults?.[f.id]
+      if (v && fieldError(f, v)) return '請檢查批次「' + idx.label(e) + '」的「' + f.name + '」預設值'
+    }
   }
   for (const f of e.fields) {
     if (!f.name.trim() || !Object.hasOwn(fieldTypes, f.type)) return '請確認自訂欄位名稱與類型'
@@ -377,8 +382,16 @@ export function entityError(e: Entity, idx: Index) {
 }
 // Recheck the whole relationship graph before changing any linked definition.
 export function reconcile(lib: Library): Library {
-  const idx = makeIndex(lib.entities)
-  for (const e of lib.entities) {
+  const types = new Map(lib.entities.filter((e) => e.kind === 'type').map((e) => [e.id, e]))
+  const entities = lib.entities.map((e) => {
+    if (e.kind !== 'batch' || !e.fieldDefaults) return e
+    const fields = types.get(e.type)?.fields || []
+    const entries = Object.entries(e.fieldDefaults)
+    const kept = entries.filter(([id]) => fields.some((f) => f.id === id))
+    return entries.length === kept.length ? e : { ...e, fieldDefaults: Object.fromEntries(kept) }
+  })
+  const idx = makeIndex(entities)
+  for (const e of entities) {
     const error = entityError(e, idx)
     if (error) throw Error(e.name + '｜' + error)
   }
@@ -393,7 +406,7 @@ export function reconcile(lib: Library): Library {
       ? c
       : next
   })
-  return { ...lib, cards }
+  return { ...lib, entities, cards }
 }
 export function impact(lib: Library, e: Entity) {
   const deps = lib.entities.filter((x) => [x.group, x.type, x.channel, x.series].includes(e.id))
