@@ -53,7 +53,7 @@ type Pen = CanvasRenderingContext2D
 const font = '"Nunito Variable", "Noto Sans TC Variable", sans-serif'
 const cardWidth = 220,
   cardHeight = 340,
-  gap = 26
+  gap = 14
 export const rowsPerPage = 16
 
 function box(ctx: Pen, x: number, y: number, w: number, h: number, r: number, fill: string) {
@@ -137,7 +137,35 @@ function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptio
 
 // Keep each label inside its own column, including long unbroken names.
 const labelFont = '800 27px ' + font
-const lineHeight = 31
+const lineHeight = 28
+const captionWidth = cardWidth + 2
+
+// Font baselines vary between the Latin and CJK fonts. Center the ink inside the pill.
+function drawTag(
+  ctx: Pen,
+  text: string,
+  center: number,
+  top: number,
+  height: number,
+  theme: (typeof themes)[number],
+) {
+  ctx.save()
+  ctx.font = '800 19px ' + font
+  ctx.textBaseline = 'alphabetic'
+  const metrics = ctx.measureText(text)
+  const inkWidth = metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight
+  const width = Math.min(cardWidth, Math.ceil(inkWidth) + 20)
+  box(ctx, center - width / 2, top, width, height, height / 2, theme.tint)
+  ctx.translate(center, top + height / 2)
+  ctx.scale(Math.min(1, (width - 20) / Math.max(1, inkWidth)), 1)
+  ctx.fillStyle = theme.accent
+  ctx.fillText(
+    text,
+    (metrics.actualBoundingBoxLeft - metrics.actualBoundingBoxRight) / 2,
+    (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2,
+  )
+  ctx.restore()
+}
 function wrapCaption(ctx: Pen, text: string) {
   const lines: string[] = []
   let line = ''
@@ -145,13 +173,13 @@ function wrapCaption(ctx: Pen, text: string) {
     .trim()
     .split(/(\s+|[\u3000-\u9fff])/u)
     .filter(Boolean)) {
-    if (line && ctx.measureText(line + part).width > cardWidth + 10) {
+    if (line && ctx.measureText(line + part).width > captionWidth) {
       lines.push(line.trim())
       line = ''
     }
     if (!line && !part.trim()) continue
     for (const ch of part) {
-      if (ctx.measureText(line + ch).width > cardWidth + 10) {
+      if (ctx.measureText(line + ch).width > captionWidth) {
         lines.push(line)
         line = ''
       }
@@ -226,11 +254,11 @@ export async function renderSheet(
   if (!ctx) throw Error('無法建立圖鑑，請縮小匯出範圍。')
   ctx.font = labelFont
   const lines = labels.map((label) => wrapCaption(ctx, label))
-  const memberHeight = options.member ? 27 : 0
-  const tagHeight = 29
-  const tagGap = 6
-  const textGap = 4
-  const rowGap = 14
+  const memberHeight = options.member ? 24 : 0
+  const tagHeight = 26
+  const tagGap = 3
+  const textGap = 1
+  const rowGap = 7
   const rowTop: number[] = []
   let nextY = margin + header
   for (let row = 0; row < rows; row++) {
@@ -291,11 +319,7 @@ export async function renderSheet(
         pen.stroke()
       }
       const tagY = y + cardHeight + tagGap
-      pen.font = '800 20px ' + font
-      const tagWidth = Math.min(cardWidth, Math.ceil(pen.measureText(types[i]).width) + 30)
-      box(pen, center - tagWidth / 2, tagY, tagWidth, tagHeight, tagHeight / 2, t.tint)
-      pen.fillStyle = t.accent
-      pen.fillText(types[i], center, tagY + tagHeight / 2, tagWidth - 24)
+      drawTag(pen, types[i], center, tagY, tagHeight, t)
       const textY = tagY + tagHeight
       if (options.member) {
         pen.fillStyle = t.accent
@@ -305,7 +329,7 @@ export async function renderSheet(
       pen.fillStyle = t.ink
       pen.font = labelFont
       lines[i].forEach((line, j) =>
-        pen.fillText(line, center, textY + textGap + memberHeight + (j + 0.5) * lineHeight, cardWidth + 10),
+        pen.fillText(line, center, textY + textGap + memberHeight + (j + 0.5) * lineHeight, captionWidth),
       )
       progress(++done)
     }
