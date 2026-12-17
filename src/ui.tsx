@@ -336,18 +336,26 @@ export function Picture({
   className?: string
 }) {
   const key = photo?.key
+  const cloud = useApp()?.cloud
+  const version = key && cloud?.objectId(key)
   const placeholder = useRef<HTMLSpanElement>(null)
-  const [img, setImg] = useState<{ key: string; url: string }>()
+  const [img, setImg] = useState<{ key: string; version?: string; url: string }>()
   useEffect(() => {
     if (!key) return
     let alive = true,
       url = ''
+    const preview = full && cloud?.preview(key)
+    if (preview) {
+      url = URL.createObjectURL(preview)
+      setImg({ key, version, url })
+    }
     const load = () =>
       imageBlob(key, full ? 'full' : 'thumb')
         .then((blob) => {
           if (alive) {
+            if (url) URL.revokeObjectURL(url)
             url = URL.createObjectURL(blob)
-            setImg({ key, url })
+            setImg({ key, version, url })
           }
         })
         .catch(() => {})
@@ -361,10 +369,17 @@ export function Picture({
       alive = false
       if (url) URL.revokeObjectURL(url)
     }
-  }, [key, full, defer])
-  const src = key && img?.key === key ? img.url : ''
+  }, [key, full, defer, cloud, version])
+  const src = key && img?.key === key && img.version === version ? img.url : ''
   return src ? (
-    <img src={src} alt={alt} draggable={false} className={className} loading={full ? 'eager' : 'lazy'} />
+    <img
+      src={src}
+      alt={alt}
+      draggable={false}
+      className={className}
+      decoding="async"
+      loading={full || defer ? 'eager' : 'lazy'}
+    />
   ) : (
     <span ref={placeholder} className={'no-img ' + className}>
       <ImageIcon />

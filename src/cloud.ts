@@ -2,6 +2,7 @@ import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { blank, uid, type Library } from './model'
 import { photos, type Media } from './storage'
 import { validate } from './validation'
+import { ThumbnailCache } from './thumbnails'
 
 const table = 'pocalume_libraries'
 const parts = ['thumb', 'full', 'original'] as const
@@ -19,6 +20,7 @@ export class CloudLibrary {
   private readonly downloads = new Map<string, Promise<Blob>>()
   private readonly thumbs = new Map<string, Blob>()
   private thumbBytes = 0
+  private readonly cache: ThumbnailCache
   private readonly bucket
   cleanupFailed = false
 
@@ -27,6 +29,7 @@ export class CloudLibrary {
     readonly user: User,
   ) {
     this.bucket = client.storage.from('pocalume')
+    this.cache = new ThumbnailCache(user.id)
   }
   get revision() {
     return this.current?.revision ?? 0
@@ -53,7 +56,24 @@ export class CloudLibrary {
   }
   accept(snapshot: Snapshot) {
     this.current = snapshot
+    setTimeout(() => void this.cache.prune(this.current?.objects), 1500)
     return snapshot.library
+  }
+  objectId(key: string) {
+    return this.current?.objects[key]
+  }
+  preview(key: string) {
+    return this.thumbs.get(this.user.id + '/' + this.objectId(key) + '/thumb')
+  }
+  private remember(path: string, data: Blob) {
+    if (this.thumbs.has(path)) return
+    this.thumbs.set(path, data)
+    this.thumbBytes += data.size
+    while (this.thumbBytes > 16 * 1024 * 1024 || this.thumbs.size > 300) {
+      const oldest = this.thumbs.keys().next().value!
+      this.thumbBytes -= this.thumbs.get(oldest)!.size
+      this.thumbs.delete(oldest)
+    }
   }
   async changed() {
     const { data, error } = await this.query().select('revision').eq('user_id', this.user.id).maybeSingle()
@@ -72,24 +92,25 @@ export class CloudLibrary {
     }
     const active = this.downloads.get(path)
     if (active) return active
-    const request = this.bucket
-      .download(path)
-      .then(({ data, error }) => {
-        if (error || !data) throw Error('無法下載圖片，請確認連線。')
-        if (part === 'thumb') {
-          this.thumbs.set(path, data)
-          this.thumbBytes += data.size
-          while (this.thumbBytes > 16 * 1024 * 1024 || this.thumbs.size > 300) {
-            const oldest = this.thumbs.keys().next().value!
-            this.thumbBytes -= this.thumbs.get(oldest)!.size
-            this.thumbs.delete(oldest)
-          }
-        }
-        return data
-      })
-      .finally(() => this.downloads.delete(path))
+    const request = this.fetchImage(path, part).finally(() => this.downloads.delete(path))
     this.downloads.set(path, request)
     return request
+  }
+  private async fetchImage(path: string, part: keyof Media) {
+    if (part === 'thumb') {
+      const local = await this.cache.get(path)
+      if (local) {
+        this.remember(path, local)
+        return local
+      }
+    }
+    const { data, error } = await this.bucket.download(path)
+    if (error || !data) throw Error('無法下載圖片，請確認連線。')
+    if (part === 'thumb') {
+      this.remember(path, data)
+      void this.cache.put(path, data)
+    }
+    return data
   }
   private async remove(paths: string[]) {
     for (let i = 0; i < paths.length; i += 300) {
@@ -154,12 +175,22 @@ export class CloudLibrary {
       throw Error('雲端拒絕寫入。請確認帳號、資料庫設定和可用容量。')
     }
     this.current = row
+    for (const [key, id] of Object.entries(objects)) {
+      if (base.objects[key] === id) continue
+      const thumb = (imported ?? pending).get(key)?.thumb
+      if (!thumb) continue
+      const path = this.paths(id)[0]
+      this.remember(path, thumb)
+      void this.cache.put(path, thumb)
+    }
     const obsolete = Object.entries(base.objects).flatMap(([key, id]) =>
       objects[key] === id ? [] : this.paths(id),
     )
+    if (obsolete.length) void this.cache.prune(objects)
     await this.remove(obsolete)
   }
   async signOut() {
+    await this.cache.clear()
     const { error } = await this.client.auth.signOut({ scope: 'local' })
     if (error) throw Error('登出時連線中斷，請確認登入狀態。')
   }

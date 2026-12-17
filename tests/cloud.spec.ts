@@ -8,6 +8,22 @@ import type { Library } from '../src/model'
 const baseURL = 'http://127.0.0.1:4182'
 test.use({ baseURL })
 
+async function thumbnailCount(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('pocalume-thumbnails')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const count = db.transaction('images').objectStore('images').count()
+    db.close()
+    return new Promise<number>((resolve, reject) => {
+      count.onsuccess = () => resolve(count.result)
+      count.onerror = () => reject(count.error)
+    })
+  })
+}
+
 // Local stand-in for Auth, PostgREST and private Storage. Run the real
 // browser SDK and HTTP multipart uploads without external accounts.
 function mockCloud() {
@@ -269,16 +285,24 @@ test('private sign-in, local migration, photo uploads, sync, stale edits and sig
     await expect(page.locator('article')).toHaveCount(4)
     expect(state.files.size).toBe(6)
     expect(state.record?.revision).toBe(1)
+    await expect(page.locator('article .open-card img')).toHaveCount(4)
+    await expect.poll(() => thumbnailCount(page)).toBe(2)
+    expect(state.gets).toHaveLength(0)
     await phone.goto('/series/group_a/series_a')
     await expect(login(phone)).toBeVisible()
     await phone.screenshot({ path: 'test-results/sign-in-mobile.png' })
     await login(phone).click()
     await expect(phone.locator('.series-detail article img')).toHaveCount(2)
+    await expect.poll(() => thumbnailCount(phone)).toBe(1)
+    expect(state.gets).toHaveLength(1)
+    await phone.reload()
+    await expect(phone.locator('.series-detail article img')).toHaveCount(2)
+    expect(state.gets).toHaveLength(1)
     expect(state.gets.every((path) => path.endsWith('/thumb'))).toBeTruthy()
     await phone.locator('.open-card').first().click()
     await expect(phone.locator('.lightbox img')).toBeVisible()
+    await expect.poll(() => state.gets.some((path) => path.endsWith('/full'))).toBeTruthy()
     await phone.goBack()
-    expect(state.gets.some((path) => path.endsWith('/full'))).toBeTruthy()
     await page.getByRole('button', { name: '切換深色模式' }).click()
     await expect.poll(() => state.record?.revision).toBe(2)
     await phone.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -315,12 +339,17 @@ test('private sign-in, local migration, photo uploads, sync, stale edits and sig
     await expect(page.locator('article .open-card img')).toHaveCount(4)
     expect(state.files.size).toBe(6)
     expect(originalPaths.some((key) => state.files.has(key))).toBeFalsy()
+    const previousGets = state.gets.length
     await phone.reload()
     await expect(phone.locator('.series-detail article img')).toHaveCount(2)
+    expect(
+      state.gets.slice(previousGets).some((path) => !originalPaths.includes(path) && path.endsWith('/thumb')),
+    ).toBe(true)
     await page.getByRole('button', { name: '個人選單' }).click()
     await page.getByRole('button', { name: '登出' }).click()
     await expect(login(page)).toBeVisible()
     await expect(page.locator('article')).toHaveCount(0)
+    expect(await thumbnailCount(page)).toBe(0)
     expect(errors).toEqual([])
   } finally {
     await phone.close()

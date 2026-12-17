@@ -69,7 +69,7 @@ function SeriesTile({ series: e, cards }: { series: Entity; cards: Card[] }) {
   const { idx } = useApp()
   return (
     <SeriesLink className="series-tile" id={e.id}>
-      <Picture photo={e.image || cards[0]?.front} />
+      <Picture defer photo={e.image || cards[0]?.front} />
       <div className="grow">
         <h3>{e.name}</h3>
         <small>{idx.name(e.group)}</small>
@@ -321,7 +321,7 @@ export function SeriesPage({ series }: { series?: Entity }) {
               const items = grouped.get(b.id) || []
               return (
                 <EntityLink key={b.id} entity={b} className="series-tile batch-tile">
-                  <Picture photo={b.image || items[0]?.front} />
+                  <Picture defer photo={b.image || items[0]?.front} />
                   <div className="grow">
                     <h3>{idx.batchName(b)}</h3>
                     <Progress items={items} />
@@ -625,7 +625,7 @@ export function Browse({ page }: { page: 'groups' | 'series' | 'manage' }) {
                   {e.kind === 'group' ? (
                     <GroupIcon group={e} />
                   ) : e.image || cards[0]?.front ? (
-                    <Picture className="mini" photo={e.image || cards[0]?.front} />
+                    <Picture defer className="mini" photo={e.image || cards[0]?.front} />
                   ) : (
                     <span className="mini no-img">
                       <Bookmark />

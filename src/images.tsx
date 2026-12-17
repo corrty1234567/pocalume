@@ -45,7 +45,11 @@ async function encode(img: Source, crop: Transform, width: number) {
   const canvas = document.createElement('canvas')
   draw(canvas, img, crop, width)
   return new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(Error('圖片處理失敗'))), 'image/webp', 0.95),
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(Error('圖片處理失敗'))),
+      'image/webp',
+      width <= 400 ? 0.82 : 0.95,
+    ),
   )
 }
 async function storeImage(original: Blob, img: Source, crop: Transform) {
