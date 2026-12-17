@@ -53,7 +53,7 @@ type Pen = CanvasRenderingContext2D
 const font = '"Nunito Variable", "Noto Sans TC Variable", sans-serif'
 const cardWidth = 220,
   cardHeight = 340,
-  gap = 14
+  gap = 12
 export const rowsPerPage = 16
 
 function box(ctx: Pen, x: number, y: number, w: number, h: number, r: number, fill: string) {
@@ -138,9 +138,9 @@ function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptio
 // Keep each label inside its own column, including long unbroken names.
 const labelFont = '800 27px ' + font
 const lineHeight = 28
-const captionWidth = cardWidth + 2
+const captionWidth = cardWidth
 
-// Font baselines vary between the Latin and CJK fonts. Center the ink inside the pill.
+// Center the visible glyphs independently of the Latin and CJK font baselines.
 function drawTag(
   ctx: Pen,
   text: string,
@@ -154,10 +154,8 @@ function drawTag(
   ctx.textBaseline = 'alphabetic'
   const metrics = ctx.measureText(text)
   const inkWidth = metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight
-  const width = Math.min(cardWidth, Math.ceil(inkWidth) + 20)
-  box(ctx, center - width / 2, top, width, height, height / 2, theme.tint)
   ctx.translate(center, top + height / 2)
-  ctx.scale(Math.min(1, (width - 20) / Math.max(1, inkWidth)), 1)
+  ctx.scale(Math.min(1, cardWidth / Math.max(1, inkWidth)), 1)
   ctx.fillStyle = theme.accent
   ctx.fillText(
     text,
@@ -254,11 +252,11 @@ export async function renderSheet(
   if (!ctx) throw Error('無法建立圖鑑，請縮小匯出範圍。')
   ctx.font = labelFont
   const lines = labels.map((label) => wrapCaption(ctx, label))
-  const memberHeight = options.member ? 24 : 0
-  const tagHeight = 26
+  const memberHeight = options.member ? 23 : 0
+  const tagHeight = 22
   const tagGap = 3
   const textGap = 1
-  const rowGap = 7
+  const rowGap = 3
   const rowTop: number[] = []
   let nextY = margin + header
   for (let row = 0; row < rows; row++) {
