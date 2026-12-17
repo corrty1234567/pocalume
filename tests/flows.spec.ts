@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { fixture } from './fixtures'
 import { blank, emptyCard, emptyEntity, emptyRecord, type Library } from '../src/model'
 const card1 = 'public/mark.svg'
@@ -28,6 +29,102 @@ async function openWithState(page: Page, lib: Library) {
   }, lib)
   await page.reload()
 }
+test('PNG sheet uses visible order, theme, captions and selected cards on mobile', async ({ page }) => {
+  const lib = fixture()
+  lib.cards.forEach((c, i) => {
+    c.created = 10 - i
+  })
+  lib.cards[3].back = undefined
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByText('一鍵翻轉').click()
+  await page.getByText('製作圖鑑').click()
+  const modal = page.getByRole('dialog', { name: '製作圖鑑' })
+  const image = modal.getByAltText('圖鑑預覽')
+  await expect(image).toBeVisible()
+  await expect(modal.getByText(/載入失敗/)).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/sheet-editor.png' })
+  await modal.getByLabel('放大圖鑑').click()
+  const large = page.getByRole('dialog', { name: '放大圖鑑' })
+  await expect(large.getByAltText('圖鑑大圖')).toBeVisible()
+  await large.getByLabel('關閉').click()
+  await modal.getByLabel('圖鑑標題').fill('小卡收藏')
+  await modal.getByText('紫夜星光').click()
+  await modal.getByLabel('卡片標籤').selectOption('title')
+  await modal.getByText('顯示成員').click()
+  await modal.getByText('使用卡背').click()
+  await expect(modal.getByText(/1 張缺少背面/)).toBeVisible()
+  await expect(image).toBeVisible()
+  const download = page.waitForEvent('download')
+  await modal.getByRole('link', { name: '下載 PNG' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toBe('小卡收藏.png')
+  const bytes = await readFile(await file.path())
+  expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+  expect(bytes.readUInt32BE(16)).toBe(await image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+  await image.screenshot({ path: 'test-results/sheet.png' })
+  await modal.getByLabel('關閉').click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByText('批次操作').click()
+  await page.locator('.open-card').first().click()
+  await page.getByText('製作所選圖鑑').click()
+  await expect(image).toBeVisible()
+  await expect(modal.getByText(/1 張小卡/)).toBeVisible()
+  await page.screenshot({ path: 'test-results/sheet-mobile.png' })
+  expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+})
+test('90-card PNG fits ten columns and nine rows on one sheet', async ({ page }) => {
+  const lib = fixture()
+  lib.entities.find((e) => e.kind === 'channel')!.short = 'Tower Records (Shibuya)'
+  lib.cards = Array.from({ length: 90 }, (_, i) => ({
+    ...lib.cards[i % 4],
+    id: 'sheet-' + i,
+    order: i,
+    created: 100 - i,
+    front: { key: i % 2 ? 'front' : 'back' },
+  }))
+  lib.records = {}
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByText('製作圖鑑').click()
+  const modal = page.getByRole('dialog')
+  await expect(modal.getByRole('slider')).toHaveValue('10')
+  await modal.getByLabel('圖鑑標題').fill('')
+  await expect(modal.getByRole('link', { name: '下載 PNG' })).toBeVisible({ timeout: 20000 })
+  const preview = modal.getByAltText('圖鑑預覽')
+  await expect(preview).toBeVisible()
+  const [width, height] = await preview.evaluate((el) => [
+    (el as HTMLImageElement).naturalWidth,
+    (el as HTMLImageElement).naturalHeight,
+  ])
+  expect(width).toBeGreaterThan(2400)
+  expect(height).toBeGreaterThan(3700)
+  await modal.getByLabel('放大圖鑑').click()
+  await page.screenshot({ path: 'test-results/sheet-90.png' })
+})
+test('PNG sheet paginates a large gallery and exports all pages', async ({ page }) => {
+  const lib = fixture()
+  lib.cards = Array.from({ length: 17 }, (_, i) => ({
+    ...lib.cards[0],
+    id: 'card-' + i,
+    order: i,
+    created: 100 - i,
+  }))
+  lib.records = {}
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByText('製作圖鑑').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('slider').press('Home')
+  await expect(dialog.getByText('1 / 2')).toBeVisible()
+  await dialog.getByLabel('下一頁').click()
+  await expect(dialog.getByText('2 / 2')).toBeVisible()
+  const download = page.waitForEvent('download')
+  await dialog.getByText('全部下載 ZIP').click()
+  const bytes = await readFile(await (await download).path())
+  expect(bytes.includes(Buffer.from('-01.png'))).toBeTruthy()
+  expect(bytes.includes(Buffer.from('-02.png'))).toBeTruthy()
+})
 test('series navigation is a deep link from every overview and survives reload and editing', async ({
   page,
 }) => {

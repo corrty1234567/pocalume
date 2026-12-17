@@ -9,6 +9,7 @@ import {
   CircleDashed,
   Clock3,
   Copy,
+  Download,
   Grip,
   Grid2X2,
   Grid3X3,
@@ -40,6 +41,7 @@ import {
   type Status,
 } from './model'
 import { ImageField } from './images'
+import { SheetDialog } from './SheetDialog'
 import { DetailLink, Confirm, Empty, IconBtn, Modal, Pick, Picture, SeriesLink, pages, useApp } from './ui'
 import { BulkForm, CardForm, FilterFields, RecordForm } from './forms'
 
@@ -331,7 +333,7 @@ export function CardGrid({
   bulk?: BulkSelection
   onSaved?: () => void
 }) {
-  const { data, save, busy } = useApp()
+  const { data, save, busy, show } = useApp()
   const [reverse, flip] = useState(false)
   const [draft, setDraft] = useState<string[] | null>(null)
   const [picked, pick] = useState<number | null>(null)
@@ -454,14 +456,30 @@ export function CardGrid({
       onSaved?.()
     }
   }
+  const exportButton = (
+    <button
+      className="btn soft export-sheet"
+      disabled={busy}
+      onClick={() => show(<SheetDialog cards={bulk ? list.filter((c) => bulk.ids.has(c.id)) : list} />)}
+    >
+      <Download />
+      {bulk ? '製作所選圖鑑' : '製作圖鑑'}
+    </button>
+  )
   return (
     <>
-      {bulk && bulk.ids.size > 0 && cards.length > 1 && (
-        <button className="btn soft" disabled={busy} onClick={toggleMulti}>
-          <Grip />
-          批量移動
-        </button>
+      {bulk && list.some((c) => bulk.ids.has(c.id)) && (
+        <div className="row wrap order-tools">
+          {cards.length > 1 && (
+            <button className="btn soft" disabled={busy} onClick={toggleMulti}>
+              <Grip />
+              批量移動
+            </button>
+          )}
+          {exportButton}
+        </div>
       )}
+      {!bulk && cards.length === 1 && <div className="row order-tools">{exportButton}</div>}
       {!bulk && cards.length > 1 && (
         <div className={'row wrap order-tools' + (editing ? ' panel selectbar' : '')}>
           <button
@@ -600,6 +618,7 @@ export function CardGrid({
               自由排序
             </button>
           )}
+          {!editing && exportButton}
         </div>
       )}
       <div
