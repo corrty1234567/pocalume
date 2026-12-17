@@ -79,6 +79,7 @@ export type Settings = {
   dark: boolean
   nickname: string
   density: number
+  customOrder?: boolean
   pure: boolean
   avatar?: Photo
   pins: string[]
@@ -154,6 +155,19 @@ export function move<T>(items: T[], i: number, by: number) {
 const collator = new Intl.Collator('zh-Hant', { numeric: true, sensitivity: 'base' })
 export const compare = collator.compare
 export const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.order
+
+// Only exchange positions within the current selection. Normalize duplicate ranks from old backups.
+export function orderCards(cards: Card[], orderedIds: string[]) {
+  const ids = new Set(orderedIds)
+  const sorted = [...cards].sort(byOrder)
+  const slots = sorted.filter((c) => ids.has(c.id))
+  if (ids.size !== orderedIds.length || slots.length !== ids.size) throw Error('小卡清單已變更，請重新排序。')
+  const tied = sorted.some((c, i) => i > 0 && c.order === sorted[i - 1].order)
+  const ranks = new Map<string, number>()
+  let next = 0
+  sorted.forEach((c, i) => ranks.set(ids.has(c.id) ? orderedIds[next++] : c.id, tied ? i : c.order))
+  return cards.map((c) => (c.order === ranks.get(c.id) ? c : { ...c, order: ranks.get(c.id)! }))
+}
 const part = (s?: string) => (s?.trim() === '不適用' ? '' : s?.trim() || '')
 export function display(value: string | undefined) {
   return value?.replace(/\n/g, '、') || ''
@@ -173,6 +187,19 @@ export function makeIndex(entities: Entity[]) {
     return b ? join(name(b.series), channel(b), b.name, name(b.type)) : ''
   }
   const label = (e: Entity) => (e.kind === 'batch' ? name(e.group) + '｜' + batchName(e) : e.name)
+  const menus = new Map<Kind, Entity[]>()
+  function menu(k: Kind) {
+    if (k !== 'batch' && k !== 'channel') return list(k)
+    if (!menus.has(k)) {
+      const entries = list(k).map((e) => ({ e, text: label(e) }))
+      entries.sort((a, b) => compare(a.text, b.text))
+      menus.set(
+        k,
+        entries.map((item) => item.e),
+      )
+    }
+    return menus.get(k)!
+  }
   function links(c: Card): Classification {
     const b = get(c.batch)
     if (b?.kind === 'batch') return b
@@ -227,6 +254,7 @@ export function makeIndex(entities: Entity[]) {
     people,
     terms,
     batchTerms,
+    menu,
     search,
   }
 }

@@ -17,6 +17,8 @@ type Snapshot = {
 export class CloudLibrary {
   private current?: Snapshot
   private readonly downloads = new Map<string, Promise<Blob>>()
+  private readonly thumbs = new Map<string, Blob>()
+  private thumbBytes = 0
   private readonly bucket
   cleanupFailed = false
 
@@ -62,12 +64,27 @@ export class CloudLibrary {
     const object = this.current?.objects[key]
     if (!object) throw Error('找不到這張圖片')
     const path = this.user.id + '/' + object + '/' + part
+    const cached = this.thumbs.get(path)
+    if (cached) {
+      this.thumbs.delete(path)
+      this.thumbs.set(path, cached)
+      return cached
+    }
     const active = this.downloads.get(path)
     if (active) return active
     const request = this.bucket
       .download(path)
       .then(({ data, error }) => {
         if (error || !data) throw Error('無法下載圖片，請確認連線。')
+        if (part === 'thumb') {
+          this.thumbs.set(path, data)
+          this.thumbBytes += data.size
+          while (this.thumbBytes > 16 * 1024 * 1024 || this.thumbs.size > 300) {
+            const oldest = this.thumbs.keys().next().value!
+            this.thumbBytes -= this.thumbs.get(oldest)!.size
+            this.thumbs.delete(oldest)
+          }
+        }
         return data
       })
       .finally(() => this.downloads.delete(path))

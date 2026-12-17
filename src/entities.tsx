@@ -347,7 +347,7 @@ export function DeleteEntity({ entity: e, after }: { entity: Entity; after?: () 
   const [to, set] = useState(e.kind === 'batch' ? '-' : '')
   const [error, fail] = useState('')
   const info = impact(data, e)
-  const choices = idx.list(e.kind).filter((x) => x.id !== e.id && (!e.group || e.group === x.group))
+  const choices = idx.menu(e.kind).filter((x) => x.id !== e.id && (!e.group || e.group === x.group))
   async function remove() {
     if (info.used && !to) return fail('請選擇替代資料，或先新增相同類別的資料。')
     try {

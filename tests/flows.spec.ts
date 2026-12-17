@@ -95,6 +95,69 @@ test('series navigation is a deep link from every overview and survives reload a
   await page.getByRole('link', { name: '返回系列圖鑑' }).click()
   await expect(page).toHaveURL('/series')
 })
+test('reverse the entire result, drag, tap, jump and persist the custom order', async ({ page }) => {
+  const lib = fixture()
+  lib.cards.forEach((c, i) => {
+    c.created = 10 - i
+    c.order = i
+  })
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  const names = page.locator('.caption small')
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  const faces = page.locator('.open-card')
+  await click('一鍵翻轉')
+  await expect(names).toHaveText(['B2', 'B1', 'A2', 'A1'])
+  await click('一鍵翻轉')
+  await click('自由排序')
+  await faces.first().dragTo(faces.last())
+  await expect(names).toHaveText(['A2', 'B1', 'B2', 'A1'])
+  await page.setViewportSize({ width: 390, height: 800 })
+  await faces.last().click()
+  await faces.nth(1).click()
+  await expect(names).toHaveText(['A2', 'A1', 'B1', 'B2'])
+  await faces.first().click()
+  await page.getByLabel('目標位置').fill('3')
+  await click('移動')
+  await expect(names).toHaveText(['A1', 'B1', 'A2', 'B2'])
+  await click('儲存順序')
+  await expect(page.getByLabel('排序方式')).toHaveText('自訂順序')
+  await page.reload()
+  await expect(names).toHaveText(['A1', 'B1', 'A2', 'B2'])
+  await page.getByLabel('全站搜尋').fill('Series A A1')
+  await expect(names).toHaveCount(1)
+  await page.getByLabel('全站搜尋').fill('Group A aliasA')
+  await expect(names).toHaveCount(2)
+  await click('一鍵翻轉')
+  await click('儲存順序')
+  await expect(page.getByText('儲存順序')).toHaveCount(0)
+  await page.getByLabel('全站搜尋').fill('')
+  await expect(names).toHaveText(['A2', 'B1', 'A1', 'B2'])
+})
+test('load thumbnails near the viewport and reverse beyond the first 60 cards', async ({ page }) => {
+  const lib = fixture()
+  lib.cards = Array.from({ length: 75 }, (_, i) => ({
+    ...lib.cards[0],
+    id: 'c' + i,
+    main: 'No-' + i,
+    created: 100 - i,
+    order: i,
+  }))
+  lib.records = {}
+  await page.setViewportSize({ width: 390, height: 750 })
+  await openWithState(page, lib)
+  await page.goto('/#cards')
+  await page.reload()
+  await expect(page.locator('.cards article')).toHaveCount(60)
+  await expect(page.locator('.open-card').first().locator('img')).toBeVisible()
+  await expect(page.locator('.open-card').last().locator('img')).toHaveCount(0)
+  await page.getByText('一鍵翻轉').click()
+  await expect(page.locator('.caption').first()).toContainText('No-74')
+  await page.getByText('顯示更多小卡').click()
+  await expect(page.locator('.caption').last()).toContainText('No-0')
+  await page.locator('.open-card').last().scrollIntoViewIfNeeded()
+  await expect(page.locator('.open-card').last().locator('img')).toBeVisible()
+})
 test('existing browsers automatically remove legacy cards, records, pins and unused data', async ({
   page,
 }) => {

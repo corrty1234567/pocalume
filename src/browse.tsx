@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import {
   compare,
+  byOrder,
   contains,
   kinds,
   matches,
@@ -45,7 +46,7 @@ import {
 } from './ui'
 import { DeleteEntity, EntityForm } from './entities'
 import { CardForm } from './forms'
-import { CardTile } from './gallery'
+import { CardGrid, CardTile } from './gallery'
 import { Backup } from './settings'
 
 function Progress({ items }: { items: Card[] }) {
@@ -265,7 +266,6 @@ function EntityLink({
 
 export function SeriesPage({ series }: { series?: Entity }) {
   const { data, idx, show, go } = useApp()
-  const [limit, more] = useState(60)
   const back = (
     <SeriesLink className="link">
       <ArrowLeft />
@@ -279,8 +279,8 @@ export function SeriesPage({ series }: { series?: Entity }) {
         {back}
       </Empty>
     )
-  const batches = idx.list('batch').filter((b) => b.series === series.id)
-  const cards = data.cards.filter((c) => idx.links(c).series === series.id)
+  const batches = idx.menu('batch').filter((b) => b.series === series.id)
+  const cards = data.cards.filter((c) => idx.links(c).series === series.id).sort(byOrder)
   const grouped = seriesMap(cards, (c) => c.batch)
   const addBatch = () => show(<EntityForm kind="batch" group={series.group} series={series.id} />)
   return (
@@ -341,11 +341,7 @@ export function SeriesPage({ series }: { series?: Entity }) {
           )}
         </Section>
         {cards.length ? (
-          <div className={'cards density-' + data.settings.density}>
-            {cards.slice(0, limit).map((card) => (
-              <CardTile key={card.id} card={card} />
-            ))}
-          </div>
+          <CardGrid cards={cards} />
         ) : (
           <Empty text="這個系列還沒有小卡">
             <button className="btn primary" onClick={() => show(<CardForm seriesId={series.id} />)}>
@@ -354,18 +350,12 @@ export function SeriesPage({ series }: { series?: Entity }) {
             </button>
           </Empty>
         )}
-        {cards.length > limit && (
-          <button className="btn more-series" onClick={() => more(limit + 60)}>
-            顯示更多小卡
-          </button>
-        )}
       </section>
     </div>
   )
 }
 
 export function EntityView({ id, pageKind }: { id: string; pageKind?: 'batch' | 'group' }) {
-  const [limit, more] = useState(60)
   const { data, show, idx, go, close } = useApp()
   const e = idx.get(id)
   if (pageKind && e?.kind !== pageKind)
@@ -385,7 +375,7 @@ export function EntityView({ id, pageKind }: { id: string; pageKind?: 'batch' | 
       </Modal>
     )
   const filters: Filters = { [e.kind]: e.id }
-  const cards = data.cards.filter((c) => matches(idx, c, filters, '未收藏'))
+  const cards = data.cards.filter((c) => matches(idx, c, filters, '未收藏')).sort(byOrder)
   const sections: Kind[] = e.kind === 'group' ? ['member', 'series'] : []
   const Title = pageKind ? 'h1' : 'h2'
   const actions = (
@@ -446,18 +436,16 @@ export function EntityView({ id, pageKind }: { id: string; pageKind?: 'batch' | 
           </button>
         )}
       </div>
-      {cards.length > 0 && (
-        <div className={pageKind ? 'cards density-' + data.settings.density : 'cards compact-cards'}>
-          {cards.slice(0, pageKind ? limit : 8).map((c) => (
-            <CardTile key={c.id} card={c} />
-          ))}
-        </div>
-      )}
-      {pageKind && cards.length > limit && (
-        <button className="btn" onClick={() => more(limit + 60)}>
-          顯示更多
-        </button>
-      )}
+      {cards.length > 0 &&
+        (pageKind ? (
+          <CardGrid cards={cards} />
+        ) : (
+          <div className="cards compact-cards">
+            {cards.slice(0, 8).map((c) => (
+              <CardTile key={c.id} card={c} />
+            ))}
+          </div>
+        ))}
     </div>
   )
   if (!pageKind)
@@ -488,12 +476,12 @@ export function EntityView({ id, pageKind }: { id: string; pageKind?: 'batch' | 
 }
 
 export function Browse({ page }: { page: 'groups' | 'series' | 'manage' }) {
+  const [limit, more] = useState(60)
   const { data, idx, show, save } = useApp()
   const [kind, setKind] = useState<Kind>(page === 'series' ? 'series' : page === 'manage' ? 'batch' : 'group')
   const [group, filter] = useState('')
   const [q, set] = useState('')
   const [sort, order] = useState('自訂順序')
-  const [limit, more] = useState(60)
   const managed = page === 'manage'
   const allowGroup = ['member', 'batch', 'series'].includes(kind)
   const list = idx

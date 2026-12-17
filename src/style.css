@@ -723,6 +723,62 @@ kbd {
 section > .section {
   margin-bottom: 17px;
 }
+.order-tools {
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.page > .order-tools {
+  margin: -6px 0;
+}
+.order-tools.selectbar {
+  padding: 10px;
+}
+.order-tools .btn {
+  font-size: 13px;
+  padding: 7px 11px;
+}
+.order-tools input {
+  width: 68px;
+  min-height: 34px;
+  padding: 4px 6px;
+}
+.arranging .open-card {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.arranging .open-card:active {
+  cursor: grabbing;
+  opacity: 0.6;
+}
+.arranging .drop-target .face {
+  outline: 3px dashed var(--accent);
+  outline-offset: 2px;
+}
+.rank {
+  pointer-events: none;
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--surface);
+  box-shadow: 0 1px 5px #0002;
+}
+.selected .rank {
+  color: white;
+  background: var(--bright);
+}
+@media (max-width: 420px) {
+  .order-tools .btn {
+    padding: 6px 8px;
+  }
+  .order-tools.selectbar .btn svg {
+    display: none;
+  }
+}
 .cards {
   --card-min: 124px;
   display: grid;

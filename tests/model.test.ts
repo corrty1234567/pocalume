@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { fixture } from './fixtures'
 import { cleanLegacyLibrary } from '../src/migration'
 import {
+  byOrder,
+  orderCards,
   cardError,
   defaults,
   emptyEntity,
@@ -237,4 +239,37 @@ test('rotated crop stays inside original image even with excessive dragging', ()
       }
     }
   }
+})
+test('menu order is natural A-Z without changing custom entity ranks', () => {
+  const lib = fixture()
+  const channels = lib.entities.filter((e) => e.kind === 'channel')
+  channels[0].name = 'zebra'
+  channels[1].name = 'Alpha'
+  const batch = lib.entities.find((e) => e.kind === 'batch')!
+  batch.name = '10'
+  lib.entities.push({ ...batch, id: 'two', name: '2' })
+  const idx = makeIndex(lib.entities)
+  assert.deepEqual(
+    idx.menu('channel').map((e) => e.name),
+    ['Alpha', 'zebra'],
+  )
+  assert.deepEqual(
+    idx.list('channel').map((e) => e.name),
+    ['zebra', 'Alpha'],
+  )
+  assert.deepEqual(
+    idx.menu('batch').map((e) => e.name),
+    ['2', '10', '2.0'],
+  )
+})
+test('reorder only matching slots, including legacy tied ranks', () => {
+  const { cards } = fixture()
+  cards.forEach((c) => (c.order = 0))
+  const ids = cards.map((c) => c.id)
+  const ordered = orderCards(cards, [ids[3], ids[1]])
+  assert.deepEqual(
+    ordered.sort(byOrder).map((c) => c.id),
+    [ids[0], ids[3], ids[2], ids[1]],
+  )
+  assert.throws(() => orderCards(cards, [ids[0], ids[0]]))
 })

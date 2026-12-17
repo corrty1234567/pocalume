@@ -300,41 +300,73 @@ export function Confirm({
     </Modal>
   )
 }
+const waiting = new WeakMap<Element, () => void>()
+let observer: IntersectionObserver | undefined
+function nearScreen(element: Element, load: () => void) {
+  observer ??= new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries)
+        if (entry.isIntersecting) {
+          observer!.unobserve(entry.target)
+          waiting.get(entry.target)?.()
+          waiting.delete(entry.target)
+        }
+    },
+    { rootMargin: '400px' },
+  )
+  waiting.set(element, load)
+  observer.observe(element)
+  return () => {
+    waiting.delete(element)
+    observer!.unobserve(element)
+  }
+}
+
 export function Picture({
   photo,
+  defer = false,
   full = false,
   alt = '',
   className = '',
 }: {
   photo?: Photo
+  defer?: boolean
   full?: boolean
   alt?: string
   className?: string
 }) {
   const key = photo?.key
+  const placeholder = useRef<HTMLSpanElement>(null)
   const [img, setImg] = useState<{ key: string; url: string }>()
   useEffect(() => {
     if (!key) return
     let alive = true,
       url = ''
-    imageBlob(key, full ? 'full' : 'thumb')
-      .then((blob) => {
-        if (alive) {
-          url = URL.createObjectURL(blob)
-          setImg({ key, url })
-        }
-      })
-      .catch(() => {})
+    const load = () =>
+      imageBlob(key, full ? 'full' : 'thumb')
+        .then((blob) => {
+          if (alive) {
+            url = URL.createObjectURL(blob)
+            setImg({ key, url })
+          }
+        })
+        .catch(() => {})
+    const stop =
+      defer && placeholder.current && typeof IntersectionObserver !== 'undefined'
+        ? nearScreen(placeholder.current, load)
+        : undefined
+    if (!stop) void load()
     return () => {
+      stop?.()
       alive = false
       if (url) URL.revokeObjectURL(url)
     }
-  }, [key, full])
+  }, [key, full, defer])
   const src = key && img?.key === key ? img.url : ''
   return src ? (
     <img src={src} alt={alt} draggable={false} className={className} loading={full ? 'eager' : 'lazy'} />
   ) : (
-    <span className={'no-img ' + className}>
+    <span ref={placeholder} className={'no-img ' + className}>
       <ImageIcon />
     </span>
   )
@@ -362,7 +394,7 @@ function Picker({ options, label, placeholder, onChange, value, clear, add }: Pi
   const [limit, more] = useState(80)
   const items = options
     .map((o) => (typeof o === 'string' ? { name: o, id: o, keywords: '' } : o))
-    .filter((o) => contains(o.name + ' ' + (o.keywords || ''), query))
+    .filter((o) => !query || contains(o.name + ' ' + (o.keywords || ''), query))
   const pick = (id: string) => {
     close()
     onChange(id)
@@ -441,7 +473,7 @@ export function Pick(props: PickProps) {
 }
 export function entityOptions(idx: Index, k: Kind, filter?: (e: Entity) => boolean) {
   return idx
-    .list(k)
+    .menu(k)
     .filter((e) => !filter || filter(e))
     .map((e) => ({
       id: e.id,

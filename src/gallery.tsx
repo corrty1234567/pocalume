@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useRef, useEffect } from 'react'
 import {
   ArrowDownUp,
   ArrowLeft,
@@ -9,6 +9,7 @@ import {
   CircleDashed,
   Clock3,
   Copy,
+  Grip,
   Grid2X2,
   Grid3X3,
   Heart,
@@ -29,6 +30,7 @@ import {
   kinds,
   matches,
   move,
+  orderCards,
   normalize,
   stats,
   statuses,
@@ -37,19 +39,7 @@ import {
   type Status,
 } from './model'
 import { ImageField } from './images'
-import {
-  Arrows,
-  DetailLink,
-  Confirm,
-  Empty,
-  IconBtn,
-  Modal,
-  Pick,
-  Picture,
-  SeriesLink,
-  pages,
-  useApp,
-} from './ui'
+import { DetailLink, Confirm, Empty, IconBtn, Modal, Pick, Picture, SeriesLink, pages, useApp } from './ui'
 import { BulkForm, CardForm, FilterFields, RecordForm } from './forms'
 
 const icons = { 已收藏: Check, 心願清單: Heart, 收集中: Clock3, 未收藏: CircleDashed }
@@ -90,12 +80,12 @@ export function CardTile({
   card: c,
   select,
   selected,
-  order,
+  rank,
 }: {
   card: Card
   select?: () => void
   selected?: boolean
-  order?: { i: number; total: number; onMove: (by: number) => void }
+  rank?: number
 }) {
   const { idx, data, show } = useApp()
   const title = idx.title(c)
@@ -107,14 +97,25 @@ export function CardTile({
       title,
       'aria-label': className === 'open-card' ? name + ' ' + title : title,
     }
-    return select ? <button {...props} onClick={select} /> : <DetailLink {...props} kind="card" id={c.id} />
+    return select ? (
+      <button
+        {...props}
+        onClick={(e) => {
+          if (!rank || className !== 'open-card' || e.detail === 0) select()
+        }}
+      />
+    ) : (
+      <DetailLink {...props} kind="card" id={c.id} />
+    )
   }
   const name = idx.people(c)
   return (
-    <article className={'tile ' + (selected ? 'selected' : '')}>
+    <article data-rank={rank ? rank - 1 : undefined} className={'tile ' + (selected ? 'selected' : '')}>
       <div className="face">
-        {link('open-card', <Picture photo={c.front} alt={name} />)}
-        {select ? (
+        {link('open-card', <Picture defer photo={c.front} alt={name} />)}
+        {rank ? (
+          <span className="rank">{rank}</span>
+        ) : select ? (
           <button
             className={'tick ' + (selected ? 'on' : '')}
             onClick={select}
@@ -143,7 +144,6 @@ export function CardTile({
             <strong>{title}</strong>
           </>,
         )}
-      {order && <Arrows {...order} />}
     </article>
   )
 }
@@ -295,14 +295,224 @@ export function CardDetail({ id }: { id: string }) {
   )
 }
 
+type BulkSelection = { ids: Set<string>; toggle: (id: string) => void }
+export function CardGrid({
+  cards,
+  scope,
+  bulk,
+  onSaved,
+}: {
+  cards: Card[]
+  scope?: string
+  bulk?: BulkSelection
+  onSaved?: () => void
+}) {
+  const { data, save, busy } = useApp()
+  const [limit, more] = useState(60)
+  const [reverse, flip] = useState(false)
+  const [draft, setDraft] = useState<string[] | null>(null)
+  const [picked, pick] = useState<number | null>(null)
+  const [position, setPosition] = useState('')
+  const [previousScope, setScope] = useState(scope)
+  if (previousScope !== scope) {
+    setScope(scope)
+    more(60)
+    flip(false)
+    setDraft(null)
+  }
+  const drag = useRef<{ from: number; x: number; y: number; target?: HTMLElement; moved: boolean } | null>(
+    null,
+  )
+  const list = useMemo(() => {
+    if (!draft || bulk) return reverse ? [...cards].reverse() : cards
+    const byId = new Map(cards.map((c) => [c.id, c]))
+    if (cards.length !== draft.length || draft.some((id) => !byId.has(id))) return cards
+    return draft.map((id) => byId.get(id)!)
+  }, [cards, draft, reverse, bulk])
+  const editing = !!draft && list !== cards && !bulk
+  useEffect(() => {
+    if (!editing) {
+      setDraft(null)
+      pick(null)
+      setPosition('')
+    }
+  }, [editing])
+  function place(from: number, to: number) {
+    if (busy || !draft || to < 0 || to >= cards.length) return
+    setDraft(move(draft, from, to - from))
+    pick(null)
+    setPosition('')
+  }
+  function tap(i: number) {
+    if (picked === null || picked === i) {
+      pick(picked === i ? null : i)
+      setPosition('')
+    } else place(picked, i)
+  }
+  function clearDrag() {
+    drag.current?.target?.classList.remove('drop-target')
+    drag.current = null
+  }
+  function pointerMove(e: React.PointerEvent) {
+    const d = drag.current
+    if (!d || (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5)) return
+    d.moved = true
+    const tile = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-rank]')
+    const target = tile && e.currentTarget.contains(tile) ? tile : undefined
+    if (target !== d.target) {
+      d.target?.classList.remove('drop-target')
+      d.target = target
+      target?.classList.add('drop-target')
+    }
+  }
+  async function commit() {
+    if (!editing && !reverse) return
+    if (
+      await save(
+        {
+          ...data,
+          settings: { ...data.settings, customOrder: true },
+          cards: orderCards(
+            data.cards,
+            list.map((c) => c.id),
+          ),
+        },
+        '小卡順序已儲存',
+      )
+    ) {
+      setDraft(null)
+      flip(false)
+      onSaved?.()
+    }
+  }
+  return (
+    <>
+      {!bulk && cards.length > 1 && (
+        <div className={'row wrap order-tools' + (editing ? ' panel selectbar' : '')}>
+          <button
+            className={'btn' + (reverse && !editing ? ' soft' : '')}
+            disabled={busy}
+            onClick={() => {
+              if (draft) {
+                setDraft([...draft].reverse())
+                pick(null)
+                setPosition('')
+              } else flip(!reverse)
+            }}
+          >
+            <ArrowDownUp />
+            一鍵翻轉
+          </button>
+          {reverse && !editing && (
+            <button className="btn soft" disabled={busy} onClick={commit}>
+              儲存順序
+            </button>
+          )}
+          {editing ? (
+            <>
+              <button className="btn" disabled={busy} onClick={() => setDraft(null)}>
+                取消
+              </button>
+              <button className="btn primary" disabled={busy} onClick={commit}>
+                <Check />
+                儲存順序
+              </button>
+              {picked === null ? (
+                <small>拖曳卡面，或依序點選小卡和目標位置。</small>
+              ) : (
+                <form
+                  className="row tight"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    place(picked, Number(position) - 1)
+                  }}
+                >
+                  <label>
+                    第 {picked + 1} 張移到{' '}
+                    <input
+                      type="number"
+                      aria-label="目標位置"
+                      min={1}
+                      max={list.length}
+                      required
+                      value={position}
+                      onChange={(e) => setPosition(e.target.value)}
+                    />{' '}
+                    / {list.length}
+                  </label>
+                  <button className="btn soft" disabled={busy}>
+                    移動
+                  </button>
+                </form>
+              )}
+            </>
+          ) : (
+            <button className="btn" disabled={busy} onClick={() => setDraft(list.map((c) => c.id))}>
+              <Grip />
+              自由排序
+            </button>
+          )}
+        </div>
+      )}
+      <div
+        className={'cards density-' + data.settings.density + (editing ? ' arranging' : '')}
+        onPointerDown={
+          editing
+            ? (e) => {
+                if (!e.isPrimary || e.button !== 0 || busy) return
+                const face = (e.target as Element).closest<HTMLElement>('.open-card')
+                if (!face) return
+                face.setPointerCapture(e.pointerId)
+                drag.current = {
+                  from: Number(face.closest<HTMLElement>('[data-rank]')!.dataset.rank),
+                  x: e.clientX,
+                  y: e.clientY,
+                  moved: false,
+                }
+              }
+            : undefined
+        }
+        onPointerMove={editing ? pointerMove : undefined}
+        onPointerCancel={clearDrag}
+        onPointerUp={
+          editing
+            ? (e) => {
+                const d = drag.current
+                if (!d) return
+                pointerMove(e)
+                if (d.moved && d.target) place(d.from, Number(d.target.dataset.rank))
+                else if (!d.moved) tap(d.from)
+                clearDrag()
+              }
+            : undefined
+        }
+      >
+        {list.slice(0, limit).map((card, i) => (
+          <CardTile
+            key={card.id}
+            card={card}
+            selected={editing ? picked === i : bulk?.ids.has(card.id)}
+            rank={editing ? i + 1 : undefined}
+            select={editing ? () => tap(i) : bulk ? () => bulk.toggle(card.id) : undefined}
+          />
+        ))}
+      </div>
+      {cards.length > limit && (
+        <button className="btn more-series" onClick={() => more(limit + 60)}>
+          顯示更多小卡
+        </button>
+      )}
+    </>
+  )
+}
+
 const sorts = ['最新新增', '最早新增', '發行日期', '團體', '成員', '系列', '批次', '自訂順序']
 export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; init: Filters; q: string }) {
-  const { idx, data, settings, show, save, go } = useApp()
+  const { idx, data, settings, show, go } = useApp()
   const remove = useDelete()
   const [f, set] = useState<Filters>(init)
   const [expanded, expand] = useState(false)
-  const [sort, sortBy] = useState(sorts[0])
-  const [limit, more] = useState(60)
+  const [sort, sortBy] = useState(data.settings.customOrder ? '自訂順序' : sorts[0])
   const [selection, select] = useState<Set<string> | null>(null)
   const scope = page === 'owned' ? '已收藏' : page === 'wish' ? '心願清單' : f.status
   const s = data.settings
@@ -316,51 +526,46 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
       return words.every((w) => text.includes(w))
     })
   }, [data.cards, idx, q, searchCache])
-  const base = useMemo(
-    () => all.filter((c) => matches(idx, c, { ...f, status: '' }, '未收藏')),
-    [idx, all, f],
-  )
+  const base = useMemo(() => {
+    const filters = { ...f, status: '' }
+    return Object.values(filters).some(Boolean) ? all.filter((c) => matches(idx, c, filters, '未收藏')) : all
+  }, [idx, all, f])
   const filtered = useMemo(() => {
     const out = base.filter((c) => !scope || (data.records[c.id]?.status || '未收藏') === scope)
-    return out.sort((x, y) => {
-      const a = idx.links(x),
-        b = idx.links(y)
+    if (sort === '最新新增') return out.sort((x, y) => y.created - x.created)
+    if (sort === '最早新增') return out.sort((x, y) => x.created - y.created)
+    if (sort === '自訂順序') return out.sort(byOrder)
+    if (sort === '批次') {
+      const ranks = new Map(idx.menu('batch').map((e, i) => [e.id, i]))
+      return out.sort((x, y) => (ranks.get(x.batch) ?? Infinity) - (ranks.get(y.batch) ?? Infinity))
+    }
+    const keyed = out.map((c) => {
+      const a = idx.links(c)
+      let key = ''
       switch (sort) {
-        case '最早新增':
-          return x.created - y.created
         case '發行日期':
-          return compare(idx.get(b.series)?.date || '', idx.get(a.series)?.date || '')
+          key = idx.get(a.series)?.date || ''
+          break
         case '團體':
-          return compare(idx.name(a.group), idx.name(b.group))
+          key = idx.name(a.group)
+          break
         case '成員':
-          return compare(idx.people(x), idx.people(y))
+          key = idx.people(c)
+          break
         case '系列':
-          return compare(idx.name(a.series), idx.name(b.series))
-        case '批次':
-          return (
-            (idx.get(x.batch)?.order ?? Number.MAX_SAFE_INTEGER) -
-            (idx.get(y.batch)?.order ?? Number.MAX_SAFE_INTEGER)
-          )
-        case '自訂順序':
-          return byOrder(x, y)
-        default:
-          return y.created - x.created
+          key = idx.name(a.series)
+          break
       }
+      return { c, key }
     })
+    const direction = sort === '發行日期' ? -1 : 1
+    return keyed.sort((a, b) => direction * compare(a.key, b.key)).map((item) => item.c)
   }, [base, scope, data.records, sort, idx])
   const chosen = selection ? filtered.filter((c) => selection.has(c.id)) : []
-  const summary = stats(base, data.records)
+  const summary = useMemo(() => stats(base, data.records), [base, data.records])
   const change = (f: Filters) => {
     set(f)
     select(null)
-    more(60)
-  }
-  function reorder(i: number, by: number) {
-    const order = new Map(move(filtered, i, by).map((c, j) => [c.id, filtered[j].order]))
-    void save({
-      ...data,
-      cards: data.cards.map((c) => (order.has(c.id) ? { ...c, order: order.get(c.id)! } : c)),
-    })
   }
   const chips = Object.entries(f).filter(([, v]) => v)
   return (
@@ -478,30 +683,24 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
         </div>
       )}
       {filtered.length ? (
-        <div className={'cards density-' + s.density}>
-          {filtered.slice(0, limit).map((c, i) => (
-            <CardTile
-              key={c.id}
-              card={c}
-              selected={selection?.has(c.id)}
-              order={
-                sort === '自訂順序'
-                  ? { i, total: filtered.length, onMove: (by) => reorder(i, by) }
-                  : undefined
-              }
-              select={
-                selection
-                  ? () => {
-                      const next = new Set(selection)
-                      if (next.has(c.id)) next.delete(c.id)
-                      else next.add(c.id)
-                      select(next)
-                    }
-                  : undefined
-              }
-            />
-          ))}
-        </div>
+        <CardGrid
+          scope={JSON.stringify([f, sort, q])}
+          cards={filtered}
+          onSaved={() => sortBy('自訂順序')}
+          bulk={
+            selection
+              ? {
+                  ids: selection,
+                  toggle: (id) => {
+                    const next = new Set(selection)
+                    if (next.has(id)) next.delete(id)
+                    else next.add(id)
+                    select(next)
+                  },
+                }
+              : undefined
+          }
+        />
       ) : (
         <Empty text="這裡還沒有符合條件的小卡">
           <button
@@ -512,11 +711,6 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
             新增小卡
           </button>
         </Empty>
-      )}
-      {filtered.length > limit && (
-        <button className="btn" onClick={() => more(limit + 60)}>
-          顯示更多小卡
-        </button>
       )}
     </div>
   )
