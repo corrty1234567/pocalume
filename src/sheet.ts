@@ -164,11 +164,11 @@ function wrapCaption(ctx: Pen, text: string) {
 
 function labelFor(idx: Index, c: Card, mode: SheetOptions['label']) {
   if (mode === 'none') return ''
-  if (mode === 'title') return idx.title(c)
-  if (mode === 'withoutSeries') return idx.title(c, { includeSeries: false })
+  if (mode === 'title' || mode === 'withoutSeries')
+    return idx.title(c, { includeSeries: mode === 'title', includeType: false })
   const batch = idx.get(c.batch)
   const short = [idx.channel(batch), batch?.name].filter((s) => s && s !== '不適用').join(' ')
-  return short || c.main || c.names[0] || idx.name(idx.links(c).type)
+  return short || c.main || c.names[0] || ''
 }
 
 async function drawPhoto(ctx: Pen, key: string, x: number, y: number, signal: AbortSignal) {
@@ -213,7 +213,8 @@ export async function renderSheet(
   const header = options.title.trim() ? 94 : 0
   const labels = cards.map((c) => labelFor(idx, c, options.label))
   const members = cards.map((c) => (options.member ? idx.people(c) : ''))
-  const sample = [options.title, ...labels, ...members, '尚無圖片'].join('')
+  const types = cards.map((c) => idx.name(idx.links(c).type))
+  const sample = [options.title, ...labels, ...members, ...types, '尚無圖片'].join('')
   await Promise.all(
     ['Nunito Variable', 'Noto Sans TC Variable'].map((name) =>
       document.fonts.load('800 29px "' + name + '"', sample).catch(() => []),
@@ -226,12 +227,14 @@ export async function renderSheet(
   ctx.font = labelFont
   const lines = labels.map((label) => wrapCaption(ctx, label))
   const memberHeight = options.member ? 31 : 0
+  const tagHeight = 36
+  const tagSpace = tagHeight + 12
   const rowTop: number[] = []
   let nextY = margin + header
   for (let row = 0; row < rows; row++) {
     rowTop.push(nextY)
     const count = Math.max(...lines.slice(row * cols, (row + 1) * cols).map((text) => text.length))
-    nextY += cardHeight + memberHeight + (count ? 10 + count * lineHeight : 0) + 30
+    nextY += cardHeight + tagSpace + memberHeight + (count ? 10 + count * lineHeight : 0) + 30
   }
   const w = 2 * margin + cols * (cardWidth + gap) - gap
   const h = nextY + margin - 30
@@ -284,15 +287,22 @@ export async function renderSheet(
         pen.lineTo(x + cardWidth - 20, y + cardHeight - 39)
         pen.stroke()
       }
+      const tagY = y + cardHeight + 12
+      pen.font = '800 22px ' + font
+      const tagWidth = Math.min(cardWidth, Math.ceil(pen.measureText(types[i]).width) + 30)
+      box(pen, center - tagWidth / 2, tagY, tagWidth, tagHeight, tagHeight / 2, t.tint)
+      pen.fillStyle = t.accent
+      pen.fillText(types[i], center, tagY + tagHeight / 2, tagWidth - 24)
+      const textY = tagY + tagHeight
       if (options.member) {
         pen.fillStyle = t.accent
         pen.font = '700 24px ' + font
-        pen.fillText(members[i], center, y + cardHeight + 23, cardWidth)
+        pen.fillText(members[i], center, textY + 23, cardWidth)
       }
       pen.fillStyle = t.ink
       pen.font = labelFont
       lines[i].forEach((line, j) =>
-        pen.fillText(line, center, y + cardHeight + 28 + memberHeight + j * lineHeight, cardWidth + 10),
+        pen.fillText(line, center, textY + 28 + memberHeight + j * lineHeight, cardWidth + 10),
       )
       progress(++done)
     }
