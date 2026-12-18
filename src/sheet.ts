@@ -351,7 +351,9 @@ export async function renderSheet(
         pen.stroke()
       }
       const tagY = y + cardHeight + tagGap
-      drawTag(pen, types[i], center, tagY, tagHeight, t)
+      const caption = captions[i]
+      const tagOffset = caption.height && !options.member ? 2 : 0
+      drawTag(pen, types[i], center, tagY + tagOffset, tagHeight, t)
       const textY = tagY + tagHeight
       if (options.member) {
         pen.fillStyle = t.accent
@@ -359,9 +361,9 @@ export async function renderSheet(
         pen.fillText(members[i], center, textY + textGap + memberHeight / 2, cardWidth)
       }
       pen.fillStyle = t.ink
-      const caption = captions[i]
       pen.font = labelFont(caption.size)
-      const top = textY + textGap + memberHeight + (rowHeights[Math.floor(i / cols)] - caption.height) / 2
+      const extra = rowHeights[Math.floor(i / cols)] - caption.height
+      const top = textY + textGap + memberHeight + Math.min(3, extra / 2)
       caption.lines.forEach((line, j) =>
         pen.fillText(line, center, top + ((j + 0.5) * caption.height) / caption.lines.length, cardWidth),
       )
