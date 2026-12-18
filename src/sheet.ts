@@ -137,9 +137,7 @@ function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptio
 }
 
 // Keep each label inside its own column, including long unbroken names.
-const labelFont = '800 27px ' + font
-const lineHeight = 28
-const captionWidth = cardWidth
+const labelFont = (size: number) => '800 ' + size + 'px ' + font
 
 // Center the visible glyphs independently of the Latin and CJK font baselines.
 function drawTag(
@@ -166,27 +164,57 @@ function drawTag(
   ctx.restore()
 }
 function wrapCaption(ctx: Pen, text: string) {
-  const lines: string[] = []
-  let line = ''
-  for (const part of text
-    .trim()
-    .split(/(\s+|[\u3000-\u9fff])/u)
-    .filter(Boolean)) {
-    if (line && ctx.measureText(line + part).width > captionWidth) {
-      lines.push(line.trim())
-      line = ''
-    }
-    if (!line && !part.trim()) continue
-    for (const ch of part) {
-      if (ctx.measureText(line + ch).width > captionWidth) {
-        lines.push(line)
+  const width = (s: string) => ctx.measureText(s).width
+  if (width(text) <= cardWidth) return [text]
+  // Keep words, versions and parenthesized qualifiers together whenever possible.
+  const tokens = text.match(/\([^()]+\)|（[^（）]+）|[\u3000-\u9fff]|[^\s\u3000-\u9fff]+|\s+/gu) || []
+  const parts = tokens.flatMap((part) => (width(part) > cardWidth ? Array.from(part) : [part]))
+  function fit(limit: number) {
+    const lines: string[] = []
+    let line = ''
+    for (const part of parts) {
+      if (line && part.trim() && width(line + part) > limit) {
+        lines.push(line.trim())
         line = ''
       }
-      line += ch
+      if (line || part.trim()) line += part
+    }
+    if (line) lines.push(line.trim())
+    return lines
+  }
+  // Balance the lines without adding an extra one for a short trailing word.
+  let best = fit(cardWidth)
+  let low = 0,
+    high = cardWidth
+  for (let i = 0; i < 6; i++) {
+    const mid = (low + high) / 2
+    const lines = fit(mid)
+    if (lines.length > best.length) low = mid
+    else {
+      high = mid
+      best = lines
     }
   }
-  if (line.trim()) lines.push(line.trim())
-  return lines
+  return best
+}
+
+function layoutCaption(ctx: Pen, text: string) {
+  const paragraphs = text
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const size = paragraphs.length <= 1 ? 26 : 19
+  ctx.font = labelFont(size)
+  const width = Math.max(0, ...paragraphs.map((s) => ctx.measureText(s).width))
+  const fitted = Math.floor((size * cardWidth) / Math.max(width, 1))
+  if (paragraphs.length <= 1 && fitted >= 20)
+    return { lines: paragraphs, size: Math.min(size, fitted), height: paragraphs.length ? 28 : 0 }
+  ctx.font = labelFont(19)
+  let lines = paragraphs.flatMap((s) => wrapCaption(ctx, s))
+  if (lines.length <= 2) return { lines, size: 19, height: 40 }
+  ctx.font = labelFont(17)
+  lines = paragraphs.flatMap((s) => wrapCaption(ctx, s))
+  return { lines, size: 17, height: lines.length * 18 }
 }
 
 function labelFor(idx: Index, c: Card, mode: SheetOptions['label']) {
@@ -252,20 +280,24 @@ export async function renderSheet(
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw Error('無法建立圖鑑，請縮小匯出範圍。')
-  ctx.font = labelFont
-  const lines = labels.map((label) => label.split(/\r?\n/).flatMap((line) => wrapCaption(ctx, line)))
+  const captions = labels.map((label) => layoutCaption(ctx, label))
+  const standardHeight = Math.min(40, Math.max(...captions.map((c) => c.height)))
   const memberHeight = options.member ? 23 : 0
   const tagHeight = 22
   const tagGap = 3
   const textGap = 3
   const rowGap = 3
   const rowTop: number[] = []
+  const rowHeights: number[] = []
   let nextY = margin + header
   for (let row = 0; row < rows; row++) {
     rowTop.push(nextY)
-    const count = Math.max(...lines.slice(row * cols, (row + 1) * cols).map((text) => text.length))
-    nextY +=
-      cardHeight + tagGap + tagHeight + memberHeight + (count ? textGap + count * lineHeight : 0) + rowGap
+    const height = Math.max(
+      standardHeight,
+      ...captions.slice(row * cols, (row + 1) * cols).map((c) => c.height),
+    )
+    rowHeights.push(height)
+    nextY += cardHeight + tagGap + tagHeight + memberHeight + (height ? textGap + height : 0) + rowGap
   }
   const w = 2 * margin + cols * (cardWidth + gap) - gap
   const h = nextY + margin - rowGap
@@ -327,9 +359,11 @@ export async function renderSheet(
         pen.fillText(members[i], center, textY + textGap + memberHeight / 2, cardWidth)
       }
       pen.fillStyle = t.ink
-      pen.font = labelFont
-      lines[i].forEach((line, j) =>
-        pen.fillText(line, center, textY + textGap + memberHeight + (j + 0.5) * lineHeight, captionWidth),
+      const caption = captions[i]
+      pen.font = labelFont(caption.size)
+      const top = textY + textGap + memberHeight + (rowHeights[Math.floor(i / cols)] - caption.height) / 2
+      caption.lines.forEach((line, j) =>
+        pen.fillText(line, center, top + ((j + 0.5) * caption.height) / caption.lines.length, cardWidth),
       )
       progress(++done)
     }

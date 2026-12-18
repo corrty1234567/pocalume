@@ -115,6 +115,41 @@ test('PNG wraps complete long card names before the next row', async ({ page }) 
   expect(main).toContain('一段')
   expect(main.join('')).not.toContain('Series A')
 })
+test('PNG keeps even rows with one two-line caption and balances Chinese text', async ({ page }) => {
+  const lib = fixture()
+  lib.cards = Array.from({ length: 9 }, (_, i) => ({
+    ...lib.cards[0],
+    id: 'mixed-' + i,
+    order: i,
+    main: i === 4 ? '春季特別限定版粉色花園小卡' : '限定版',
+  }))
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByText('製作圖鑑').click()
+  const modal = page.getByRole('dialog')
+  const preview = modal.getByAltText('圖鑑預覽')
+  await expect(preview).toBeVisible()
+  await page.evaluate(() => {
+    const ctx = CanvasRenderingContext2D.prototype
+    const draw = ctx.fillText
+    const drawn: [string, number][] = []
+    Object.assign(window, { drawn })
+    ctx.fillText = function (...args) {
+      drawn.push([args[0], args[2]])
+      draw.apply(this, args)
+    }
+  })
+  await modal.getByLabel('卡片標籤').selectOption('main')
+  await expect(preview).toBeVisible()
+  const drawn = await page.evaluate(() => (window as unknown as { drawn: [string, number][] }).drawn)
+  const rows = [...new Set(drawn.filter(([s]) => s === '限定版').map(([, y]) => y))].sort((a, b) => a - b)
+  expect(rows).toHaveLength(3)
+  expect(rows[2] - rows[1]).toBe(rows[1] - rows[0])
+  const parts = drawn.map(([s]) => s).filter((s) => s.includes('春季') || s.includes('花園'))
+  expect(parts.join('')).toBe('春季特別限定版粉色花園小卡')
+  expect(Math.abs(parts[0].length - parts[1].length)).toBeLessThanOrEqual(1)
+  await preview.screenshot({ path: 'test-results/mixed.png' })
+})
 test('90-card PNG fits ten columns and nine rows on one sheet', async ({ page }) => {
   const lib = fixture()
   lib.entities.find((e) => e.kind === 'channel')!.short = 'Tower Records (Shibuya)'
