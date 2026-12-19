@@ -33,6 +33,7 @@ import {
   move,
   moveGroup,
   orderCards,
+  savedOrder,
   normalize,
   stats,
   statuses,
@@ -70,7 +71,15 @@ function useDelete() {
           const records = { ...data.records }
           for (const id of keys) delete records[id]
           if (
-            await save({ ...data, records, cards: data.cards.filter((c) => !keys.has(c.id)) }, '小卡已刪除')
+            await save(
+              {
+                ...data,
+                records,
+                cards: data.cards.filter((c) => !keys.has(c.id)),
+                cardOrders: data.cardOrders?.filter((order) => !order.some((id) => keys.has(id))),
+              },
+              '小卡已刪除',
+            )
           )
             after()
         }}
@@ -438,19 +447,7 @@ export function CardGrid({
   }
   async function commit() {
     if (!editing && !reverse) return
-    if (
-      await save(
-        {
-          ...data,
-          settings: { ...data.settings, customOrder: true },
-          cards: orderCards(
-            data.cards,
-            list.map((c) => c.id),
-          ),
-        },
-        '小卡順序已儲存',
-      )
-    ) {
+    if (await save(orderCards(data, list), '已儲存這組小卡的順序')) {
       setDraft(null)
       flip(false)
       onSaved?.()
@@ -684,7 +681,7 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
   const remove = useDelete()
   const [f, set] = useState<Filters>(init)
   const [expanded, expand] = useState(false)
-  const [sort, sortBy] = useState(data.settings.customOrder ? '自訂順序' : sorts[0])
+  const [choice, sortBy] = useState<{ scope: string; sort: string }>()
   const [selection, select] = useState<Set<string> | null>(null)
   const scope = page === 'owned' ? '已收藏' : page === 'wish' ? '心願清單' : f.status
   const s = data.settings
@@ -702,11 +699,19 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
     const filters = { ...f, status: '' }
     return Object.values(filters).some(Boolean) ? all.filter((c) => matches(idx, c, filters, '未收藏')) : all
   }, [idx, all, f])
+  const visible = useMemo(
+    () => base.filter((c) => !scope || (data.records[c.id]?.status || '未收藏') === scope),
+    [base, scope, data.records],
+  )
+  const saved = useMemo(() => savedOrder(data, visible), [data, visible])
+  const sortScope = JSON.stringify([page, f, q])
+  const sort =
+    choice?.scope === sortScope ? choice.sort : saved || data.settings.customOrder ? '自訂順序' : sorts[0]
   const filtered = useMemo(() => {
-    const out = base.filter((c) => !scope || (data.records[c.id]?.status || '未收藏') === scope)
+    const out = [...visible]
     if (sort === '最新新增') return out.sort((x, y) => y.created - x.created)
     if (sort === '最早新增') return out.sort((x, y) => x.created - y.created)
-    if (sort === '自訂順序') return out.sort(byOrder)
+    if (sort === '自訂順序') return saved ?? out.sort(byOrder)
     if (sort === '批次') {
       const ranks = new Map(idx.menu('batch').map((e, i) => [e.id, i]))
       return out.sort((x, y) => (ranks.get(x.batch) ?? Infinity) - (ranks.get(y.batch) ?? Infinity))
@@ -732,7 +737,7 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
     })
     const direction = sort === '發行日期' ? -1 : 1
     return keyed.sort((a, b) => direction * compare(a.key, b.key)).map((item) => item.c)
-  }, [base, scope, data.records, sort, idx])
+  }, [visible, saved, sort, idx])
   const chosen = selection ? filtered.filter((c) => selection.has(c.id)) : []
   const summary = useMemo(() => stats(base, data.records), [base, data.records])
   const change = (f: Filters) => {
@@ -767,7 +772,13 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
         </button>
         <div className="row tight sort">
           <ArrowDownUp size={17} />
-          <Pick compact label="排序方式" options={sorts} value={sort} onChange={sortBy} />
+          <Pick
+            compact
+            label="排序方式"
+            options={sorts}
+            value={sort}
+            onChange={(sort) => sortBy({ scope: sortScope, sort })}
+          />
         </div>
         <div className="spacer" />
         <div className="row tight density">
@@ -858,7 +869,7 @@ export function Gallery({ page, init, q }: { page: 'cards' | 'owned' | 'wish'; i
         <CardGrid
           scope={JSON.stringify([f, sort, q])}
           cards={filtered}
-          onSaved={() => sortBy('自訂順序')}
+          onSaved={() => sortBy(undefined)}
           bulk={
             selection
               ? {

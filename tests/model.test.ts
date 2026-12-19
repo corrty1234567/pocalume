@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { fixture } from './fixtures'
 import { cleanLegacyLibrary } from '../src/migration'
 import {
-  byOrder,
+  savedOrder,
   orderCards,
   cardError,
   defaults,
@@ -271,14 +271,16 @@ test('menu order is natural A-Z without changing custom entity ranks', () => {
     ['2', '10', '2.0'],
   )
 })
-test('reorder only matching slots, including legacy tied ranks', () => {
-  const { cards } = fixture()
-  cards.forEach((c) => (c.order = 0))
-  const ids = cards.map((c) => c.id)
-  const ordered = orderCards(cards, [ids[3], ids[1]])
-  assert.deepEqual(
-    ordered.sort(byOrder).map((c) => c.id),
-    [ids[0], ids[3], ids[2], ids[1]],
-  )
-  assert.throws(() => orderCards(cards, [ids[0], ids[0]]))
+test('orders match exact card sets only and replace just the matching permutation', () => {
+  const lib = fixture()
+  const [a, b, c, d] = lib.cards
+  const one = orderCards(lib, [c, b, a])
+  assert.equal(one.cards, lib.cards)
+  assert.deepEqual(savedOrder(one, [b, a, c]), [c, b, a])
+  for (const other of [[a, b], [a, b, d], lib.cards]) assert.equal(savedOrder(one, other), undefined)
+  const two = orderCards(orderCards(one, [d, b, a]), [a, c, b])
+  assert.equal(two.cardOrders?.length, 2)
+  assert.deepEqual(savedOrder(two, [a, b, c]), [a, c, b])
+  assert.deepEqual(savedOrder(two, [a, b, d]), [d, b, a])
+  assert.throws(() => orderCards(lib, [a, a]))
 })

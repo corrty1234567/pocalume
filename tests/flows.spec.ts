@@ -306,7 +306,28 @@ test('reverse the entire result, drag, tap, jump and persist the custom order', 
   await click('儲存順序')
   await expect(page.getByText('儲存順序')).toHaveCount(0)
   await page.getByLabel('全站搜尋').fill('')
-  await expect(names).toHaveText(['A2', 'B1', 'A1', 'B2'])
+  await expect(names).toHaveText(['A1', 'B1', 'A2', 'B2'])
+  await page.goto('/series/group_a/series_a')
+  await expect(names).toHaveText(['A2', 'A1'])
+})
+test('collection shares order with an identical batch but not the full gallery', async ({ page }) => {
+  const lib = fixture()
+  lib.cards.forEach((c, i) => {
+    c.created = 10 - i
+    c.order = i
+    lib.records[c.id].status = i < 2 ? '已收藏' : '未收藏'
+  })
+  await openWithState(page, lib)
+  const names = page.locator('.caption small')
+  await page.getByRole('link', { name: '我的收藏', exact: true }).click()
+  await expect(names).toHaveText(['A1', 'A2'])
+  await page.getByText('一鍵翻轉').click()
+  await page.getByText('儲存順序').click()
+  await expect(page.getByText('儲存順序')).toHaveCount(0)
+  await page.goto('/batches/' + lib.cards[0].batch)
+  await expect(names).toHaveText(['A2', 'A1'])
+  await page.getByRole('link', { name: '小卡圖鑑', exact: true }).click()
+  await expect(names).toHaveText(['A1', 'A2', 'B1', 'B2'])
 })
 test('preview the final order across rows, cancel or drop at the shown rank', async ({ page }) => {
   const lib = fixture()

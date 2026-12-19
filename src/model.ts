@@ -86,6 +86,7 @@ export type Settings = {
   pins: string[]
 }
 export type Library = {
+  cardOrders?: string[][]
   entities: Entity[]
   cards: Card[]
   records: Record<string, Collection>
@@ -168,17 +169,22 @@ const collator = new Intl.Collator('zh-Hant', { numeric: true, sensitivity: 'bas
 export const compare = collator.compare
 export const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.order
 
-// Only exchange positions within the current selection. Normalize duplicate ranks from old backups.
-export function orderCards(cards: Card[], orderedIds: string[]) {
-  const ids = new Set(orderedIds)
-  const sorted = [...cards].sort(byOrder)
-  const slots = sorted.filter((c) => ids.has(c.id))
-  if (ids.size !== orderedIds.length || slots.length !== ids.size) throw Error('小卡清單已變更，請重新排序。')
-  const tied = sorted.some((c, i) => i > 0 && c.order === sorted[i - 1].order)
-  const ranks = new Map<string, number>()
-  let next = 0
-  sorted.forEach((c, i) => ranks.set(ids.has(c.id) ? orderedIds[next++] : c.id, tied ? i : c.order))
-  return cards.map((c) => (c.order === ranks.get(c.id) ? c : { ...c, order: ranks.get(c.id)! }))
+// A saved permutation also identifies its set. Never apply a subset or a superset.
+export function savedOrder(lib: Library, cards: Card[]) {
+  if (!lib.cardOrders?.length) return
+  const byId = new Map(cards.map((c) => [c.id, c]))
+  const order = lib.cardOrders.find((ids) => ids.length === byId.size && ids.every((id) => byId.has(id)))
+  return order?.map((id) => byId.get(id)!)
+}
+
+export function orderCards(lib: Library, cards: Card[]): Library {
+  const ids = new Set(cards.map((c) => c.id))
+  if (ids.size !== cards.length || lib.cards.filter((c) => ids.has(c.id)).length !== ids.size)
+    throw Error('小卡清單已變更，請重新排序。')
+  const others = (lib.cardOrders || []).filter(
+    (order) => order.length !== ids.size || !order.every((id) => ids.has(id)),
+  )
+  return { ...lib, cardOrders: [[...ids], ...others] }
 }
 const part = (s?: string) => (s?.trim() === '不適用' ? '' : s?.trim() || '')
 export function display(value: string | undefined) {

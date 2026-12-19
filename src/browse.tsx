@@ -19,6 +19,7 @@ import {
 import {
   compare,
   byOrder,
+  savedOrder,
   display,
   contains,
   kinds,
@@ -281,7 +282,8 @@ export function SeriesPage({ series }: { series?: Entity }) {
       </Empty>
     )
   const batches = idx.menu('batch').filter((b) => b.series === series.id)
-  const cards = data.cards.filter((c) => idx.links(c).series === series.id).sort(byOrder)
+  const matching = data.cards.filter((c) => idx.links(c).series === series.id)
+  const cards = savedOrder(data, matching) ?? matching.sort(byOrder)
   const grouped = seriesMap(cards, (c) => c.batch)
   const addBatch = () => show(<EntityForm kind="batch" group={series.group} series={series.id} />)
   return (
@@ -376,7 +378,8 @@ export function EntityView({ id, pageKind }: { id: string; pageKind?: 'batch' | 
       </Modal>
     )
   const filters: Filters = { [e.kind]: e.id }
-  const cards = data.cards.filter((c) => matches(idx, c, filters, '未收藏')).sort(byOrder)
+  const matching = data.cards.filter((c) => matches(idx, c, filters, '未收藏'))
+  const cards = savedOrder(data, matching) ?? matching.sort(byOrder)
   const sections: Kind[] = e.kind === 'group' ? ['member', 'series'] : []
   const Title = pageKind ? 'h1' : 'h2'
   const actions = (
