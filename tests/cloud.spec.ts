@@ -2,6 +2,8 @@ import { test, expect, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
+import { ZipWriter, Uint8ArrayWriter, TextReader } from '@zip.js/zip.js'
+import { readFile } from 'node:fs/promises'
 import { fixture } from './fixtures'
 import type { Library } from '../src/model'
 
@@ -67,8 +69,10 @@ function mockCloud() {
       state.exchanges++
       let body = ''
       for await (const chunk of req) body += chunk
-      const { auth_code, code_verifier, provider, id_token, nonce } = JSON.parse(body)
-      if (url.searchParams.get('grant_type') === 'id_token') {
+      const { auth_code, code_verifier, provider, id_token, nonce, refresh_token } = JSON.parse(body)
+      if (url.searchParams.get('grant_type') === 'refresh_token') {
+        if (refresh_token !== 'test-refresh') return send({}, 400)
+      } else if (url.searchParams.get('grant_type') === 'id_token') {
         if (
           provider !== 'google' ||
           id_token !== 'test-google' ||
@@ -164,6 +168,104 @@ async function localLibrary(page: Page) {
 }
 
 const googleScript = 'https://accounts.google.com/gsi/client'
+async function draftArchive() {
+  const lib = fixture()
+  for (const c of lib.cards) {
+    c.front = { key: 'newfront' }
+    c.back = { key: 'newback' }
+  }
+  const zip = new ZipWriter(new Uint8ArrayWriter(), { level: 0, useWebWorkers: false })
+  const files: Record<string, string> = {}
+  const svg = await readFile('public/lumi.svg', 'utf8')
+  for (const key of ['newfront', 'newback'])
+    for (const part of ['thumb', 'full', 'original']) {
+      const name = 'media/' + key + '/' + part
+      files[name] = 'image/svg+xml'
+      await zip.add(name, new TextReader(svg))
+    }
+  await zip.add('pocalume.json', new TextReader(JSON.stringify({ schema: 'draft-1', lib, files })))
+  return { name: 'draft.zip', mimeType: 'application/zip', buffer: Buffer.from(await zip.close()) }
+}
+
+test('draft ZIP requires confirmation and never replaces existing cloud pictures', async ({ page }) => {
+  const { server, state } = mockCloud()
+  server.listen(4183, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    await page.route(googleScript, (route) => route.abort())
+    await page.goto('/')
+    await localLibrary(page)
+    await page.getByRole('button', { name: '使用 Google 登入' }).click()
+    await page.getByRole('button', { name: '匯入雲端' }).click()
+    await page.getByRole('button', { name: '確認匯入' }).click()
+    await expect(page.locator('article')).toHaveCount(4)
+    const paths = Array.from(state.files.keys())
+    const file = await draftArchive()
+    await page.getByRole('link', { name: '網站設定' }).click()
+    await page.getByLabel('匯入備份').setInputFiles(file)
+    await expect(page.locator('dialog')).toContainText('確認合併')
+    await expect(page.locator('dialog')).not.toContainText('覆蓋並還原')
+    expect(state.files.size).toBe(6)
+    expect(state.record?.revision).toBe(1)
+    await page.getByRole('button', { name: '確認合併' }).click()
+    await expect(page.locator('article')).toHaveCount(8)
+    expect(state.files.size).toBe(12)
+    expect(paths.every((key) => state.files.has(key))).toBe(true)
+    await page.reload()
+    await expect(page.locator('article')).toHaveCount(8)
+    await page.getByRole('link', { name: '網站設定' }).click()
+    await page.getByLabel('匯入備份').setInputFiles(file)
+    await expect(page.getByText(/沒有可新增的暫存資料/)).toBeVisible()
+    expect(state.record?.revision).toBe(2)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
+test('failed refresh stops repeated token requests and keeps the session for recovery', async ({ page }) => {
+  const { server, state } = mockCloud()
+  server.listen(4183, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    await page.route(googleScript, (route) => route.abort())
+    await page.goto('/')
+    await page.getByRole('button', { name: '使用 Google 登入' }).click()
+    await expect(page.locator('.empty')).toBeVisible()
+    await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.endsWith('-auth-token'))!
+      const session = JSON.parse(localStorage.getItem(key)!)
+      localStorage.setItem(key, JSON.stringify({ ...session, expires_at: 1 }))
+    })
+    let refreshes = 0
+    await page.route('**/auth/v1/token?grant_type=refresh_token', (route) => {
+      refreshes++
+      return route.fulfill({ status: 500, json: { message: 'database unavailable' } })
+    })
+    await page.route('**/rest/v1/pocalume_libraries**', (route) =>
+      route.fulfill({ status: 503, json: { code: 'PGRST000' } }),
+    )
+    await page.goto('/#cards')
+    await page.reload()
+    await expect(page.getByRole('heading', { name: '暫時連不上雲端圖鑑' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '使用 Google 登入' })).toHaveCount(0)
+    await page.getByRole('button', { name: '重新檢查連線' }).click()
+    await expect(page.getByRole('alert')).toContainText('503')
+    await page.waitForTimeout(1200)
+    expect(refreshes).toBe(1)
+    expect(state.record).toBeNull()
+    await page.unroute('**/rest/v1/pocalume_libraries**')
+    await page.unroute('**/auth/v1/token?grant_type=refresh_token')
+    await page.getByRole('button', { name: '重新檢查連線' }).click()
+    await expect(page.locator('.empty')).toBeVisible()
+    await expect(page.getByText('雲端已連線')).toBeVisible()
+    expect(state.exchanges).toBe(2)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
 test('reused callback can recover via Google popup without another redirect', async ({ page }) => {
   const { server, state } = mockCloud()
   server.listen(4183, '127.0.0.1')

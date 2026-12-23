@@ -1,31 +1,63 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Cloud, LogOut, RefreshCw } from 'lucide-react'
+import { Cloud, CloudOff, LogOut, RefreshCw } from 'lucide-react'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Library } from './model'
-import { CloudLibrary } from './cloud'
-import { connect, loadLibrary, localCopy, localMedia } from './storage'
+import { CloudLibrary, CloudUnavailable } from './cloud'
+import { connect, draftMode, loadLibrary, localCopy, localMedia } from './storage'
 import './account.css'
 
 const url = import.meta.env.VITE_SUPABASE_URL?.trim()
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
 const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-const preview = loopback && !url && !key
+const preview = draftMode || (loopback && !url && !key)
 const returnTo = 'pocalume-return'
 const pendingFlow = 'pocalume-google-flow'
 const googleId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim()
 type Ready = { library: Library; cloud?: CloudLibrary }
+
+// A 5xx on token refresh is retryable. Keep Supabase's session intact, but
+// don't send the SDK's entire backoff sequence to a failing database.
+let retryAfter = 0
+let onUnavailable: ((status: number) => void) | undefined
+const cloudFetch: typeof fetch = async (input, init) => {
+  const endpoint = new URL(input instanceof Request ? input.url : String(input), location.origin)
+  if (endpoint.pathname !== '/auth/v1/token') return fetch(input, init)
+  const refresh = endpoint.searchParams.get('grant_type') === 'refresh_token'
+  if (refresh && Date.now() < retryAfter)
+    return Response.json({ message: '雲端登入暫時無法使用' }, { status: 503 })
+  const response = await fetch(input, init)
+  if (response.status >= 500) {
+    retryAfter = Date.now() + 60000
+    onUnavailable?.(response.status)
+  } else if (response.ok) retryAfter = 0
+  return response
+}
 
 function createBackend() {
   const localServer = loopback && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(url)
   if (!url || !key?.startsWith('sb_publishable_') || (!localServer && !/^https:\/\//.test(url))) return
   try {
     // Exchange each callback once, using the verifier for the initiating tab.
-    return createClient(url, key, { auth: { flowType: 'pkce', detectSessionInUrl: false } })
+    return createClient(url, key, {
+      auth: { flowType: 'pkce', detectSessionInUrl: false },
+      global: { fetch: cloudFetch },
+    })
   } catch {
     return
   }
 }
-const backend = createBackend()
+const backend = preview ? undefined : createBackend()
+
+// The settings endpoint can be online while Postgres is down. Ask for zero
+// rows without a session. A permission denial is expected for private data.
+async function databaseStatus() {
+  const response = await fetch(new URL('/rest/v1/pocalume_libraries?select=revision&limit=0', url), {
+    headers: { apikey: key },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(6500),
+  })
+  return response.status
+}
 
 type GoogleIdentity = {
   initialize(config: {
@@ -117,9 +149,14 @@ function GoogleLogin({ client, fail }: { client: SupabaseClient; fail: (s: strin
         onClick={async () => {
           wait(true)
           try {
+            const status = await databaseStatus()
+            if (status >= 500) {
+              onUnavailable?.(status)
+              return
+            }
             await login(client)
           } catch {
-            fail('無法開始登入，請允許瀏覽器儲存網站資料後再試。')
+            fail('無法開始登入，請確認網路連線及瀏覽器的網站儲存權限。')
             wait(false)
           }
         }}
@@ -199,7 +236,7 @@ function resume() {
 
 export function Start({ children }: { children: (ready: Ready) => ReactNode }) {
   const [ready, setReady] = useState<Ready>()
-  const [phase, show] = useState<'loading' | 'login' | 'failed' | 'config'>('loading')
+  const [phase, show] = useState<'loading' | 'login' | 'failed' | 'config' | 'unavailable'>('loading')
   const [error, fail] = useState('')
   const [busy, wait] = useState(false)
   useEffect(() => {
@@ -219,6 +256,16 @@ export function Start({ children }: { children: (ready: Ready) => ReactNode }) {
     }
     let active = true
     let owner: string | null | undefined
+    function unavailable(status: number) {
+      if (!active) return
+      active = false
+      retryAfter = Infinity
+      subscription.unsubscribe()
+      void client!.auth.stopAutoRefresh()
+      fail('雲端服務回傳 ' + status + '，已暫停自動登入。請保留瀏覽器資料，稍後再試。')
+      show('unavailable')
+    }
+    onUnavailable = unavailable
     const {
       data: { subscription },
     } = client.auth.onAuthStateChange((_event, session) => {
@@ -240,6 +287,7 @@ export function Start({ children }: { children: (ready: Ready) => ReactNode }) {
       resume()
       owner = session?.user.id ?? null
       if (!session) {
+        if (error && (error.status ?? 0) >= 500) return unavailable(error.status!)
         if (error) fail(signInError(error.code, error.status))
         show('login')
         return
@@ -247,17 +295,20 @@ export function Start({ children }: { children: (ready: Ready) => ReactNode }) {
       const cloud = new CloudLibrary(client, session.user)
       const snapshot = await cloud.read()
       if (!active) return
+      onUnavailable = undefined
       connect(cloud)
       setReady({ library: cloud.accept(snapshot), cloud })
     }
     openAccount(client).catch((e: Error) => {
       if (active) {
+        if (e instanceof CloudUnavailable) return unavailable(e.status)
         fail(e.message)
         show('failed')
       }
     })
     return () => {
       active = false
+      onUnavailable = undefined
       subscription.unsubscribe()
     }
   }, [])
@@ -281,6 +332,30 @@ export function Start({ children }: { children: (ready: Ready) => ReactNode }) {
           Pocalume
         </div>
         {phase === 'loading' && <p role="status">正在開啟圖鑑…</p>}
+        {phase === 'unavailable' && (
+          <>
+            <div>
+              <h1>暫時連不上雲端圖鑑</h1>
+              <p>目前無法讀取原有收藏，不需要登出或重新設定 Google 帳號。</p>
+            </div>
+            <button
+              className="btn primary"
+              disabled={busy}
+              onClick={() =>
+                perform(async () => {
+                  const status = await databaseStatus()
+                  if (status >= 500) {
+                    fail('雲端資料庫仍無法連線（' + status + '）。請稍後再試。')
+                    return
+                  }
+                  location.reload()
+                }, '無法連上雲端，請確認網路後再試。')
+              }
+            >
+              {busy ? <CloudOff /> : <RefreshCw />} {busy ? '檢查中…' : '重新檢查連線'}
+            </button>
+          </>
+        )}
         {phase === 'login' && (
           <>
             <div>

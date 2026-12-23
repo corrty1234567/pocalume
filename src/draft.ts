@@ -1,0 +1,24 @@
+import type { Library } from './model'
+import { validate } from './validation'
+
+// IDs survive export, so importing the same draft twice is a no-op. Never
+// match by name: two identical captions can refer to different photocards.
+export function appendDraft(current: Library, draft: Library) {
+  const known = new Set([...current.entities, ...current.cards].map((item) => item.id))
+  const entities = draft.entities.filter((e) => !known.has(e.id))
+  const cards = draft.cards.filter((c) => !known.has(c.id))
+  const added = new Set(cards.map((c) => c.id))
+  const records = { ...current.records }
+  for (const c of cards) {
+    if (draft.records[c.id]) records[c.id] = draft.records[c.id]
+  }
+  const orders = draft.cardOrders?.filter((ids) => ids.some((id) => added.has(id))) ?? []
+  const library = validate({
+    ...current,
+    cards: [...current.cards, ...cards],
+    entities: [...current.entities, ...entities],
+    records,
+    cardOrders: [...(current.cardOrders ?? []), ...orders],
+  })
+  return { library, cards: cards.length, entities: entities.length }
+}

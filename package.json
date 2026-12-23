@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "draft": "vite build --mode draft --outDir .work/draft && vite preview --mode draft --outDir .work/draft --host 127.0.0.1 --port 4179 --strictPort",
     "build": "tsc --noEmit && vite build",
     "build:cloud-test": "vite build --outDir .work/cloud-test --logLevel warn",
     "preview": "vite preview",

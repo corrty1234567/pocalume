@@ -28,7 +28,7 @@ import '@fontsource-variable/nunito'
 import '@fontsource-variable/noto-sans-tc'
 import './style.css'
 import { makeIndex, type Filters, type Library, type Settings as Preferences } from './model'
-import { discard, saveLibrary, type Media } from './storage'
+import { discard, draftMode, saveLibrary, type Media } from './storage'
 import { Start } from './account'
 import type { CloudLibrary } from './cloud'
 import { Context, DetailLink, GroupIcon, IconBtn, Picture, pages, type Page } from './ui'
@@ -417,6 +417,20 @@ function App({ initial, cloud }: { initial: Library; cloud?: CloudLibrary }) {
             </div>
           </header>
           <div className="content" key={revision}>
+            {draftMode && (
+              <div className="panel row wrap import-note" role="status">
+                <CloudOff />
+                <div className="grow">
+                  <strong>暫存圖鑑 · 只存於此瀏覽器</strong>
+                  <p>這裡沒有雲端舊卡。請在私人裝置使用，完成後匯出暫存 ZIP，登入原站再合併。</p>
+                </div>
+                {page !== 'settings' && (
+                  <button className="btn soft" onClick={() => go('settings')}>
+                    前往備份
+                  </button>
+                )}
+              </div>
+            )}
             {cloud && sync !== 'online' && (
               <div className="panel row wrap import-note" role="status">
                 <span className="grow sync-warn">

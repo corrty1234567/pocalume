@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Cloud, Download, LogOut, Moon, Sun, Upload } from 'lucide-react'
 import { Confirm, Input, Section, useApp } from './ui'
 import { ImageField } from './images'
-import { localCopy, localImages, localMedia } from './storage'
+import { draftMode, localCopy, localImages, localMedia, photos, stage } from './storage'
+import { appendDraft } from './draft'
 import type { Library } from './model'
 import { validate } from './validation'
 
@@ -108,7 +109,31 @@ export function Backup() {
         toast('已建立備份')
         return
       }
-      const { checked, images } = await importData(file)
+      const { checked, images, draft } = await importData(file)
+      if (draft) {
+        const next = appendDraft(data, checked)
+        if (!next.cards && !next.entities) {
+          toast('沒有可新增的暫存資料，原圖鑑未變更。')
+          return
+        }
+        const existing = photos(data)
+        const fresh = [...photos(next.library)].filter((key) => !existing.has(key))
+        if (fresh.some((key) => !images.has(key))) throw Error('缺少圖片')
+        show(
+          <Confirm
+            title="合併暫存圖鑑"
+            ok="確認合併"
+            action={async () => {
+              for (const key of fresh) stage(key, images.get(key)!)
+              if (await save(next.library, '已合併暫存圖鑑')) go('home')
+            }}
+          >
+            將新增 {next.cards} 張小卡與 {next.entities} 筆基礎資料至 {cloud?.user.email || '此瀏覽器'}。
+            保留原有小卡、照片和設定。已匯入的項目會略過，同名但識別碼不同的項目會分開保留。
+          </Confirm>,
+        )
+        return
+      }
       show(
         <Confirm
           title="還原圖鑑備份"
@@ -136,7 +161,7 @@ export function Backup() {
       </div>
       <button className="btn" disabled={busy} onClick={() => backup()}>
         <Download />
-        匯出備份
+        {draftMode ? '匯出暫存 ZIP' : '匯出備份'}
       </button>
       <label className="btn">
         <Upload />
@@ -214,8 +239,14 @@ export function SettingsPage() {
       </section>
       {!cloud && (
         <section className="panel stack">
-          <h2>本機預覽 {size && <small>已使用 {size}</small>}</h2>
-          <p>開發環境尚未設定 Supabase，這裡的變更只會存到本機。請依 README 設定雲端登入與同步。</p>
+          <h2>
+            {draftMode ? '暫存圖鑑' : '本機預覽'} {size && <small>已使用 {size}</small>}
+          </h2>
+          <p>
+            {draftMode
+              ? '請在關閉前匯出暫存 ZIP，妥善保管。雲端恢復後，在原站的「網站設定」選「匯入備份」，確認帳號與新增數量後再合併。'
+              : '開發環境尚未設定 Supabase，這裡的變更只會存到本機。請依 README 設定雲端登入與同步。'}
+          </p>
           {navigator.storage?.persist && (
             <button
               className="btn"

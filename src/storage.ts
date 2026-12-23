@@ -7,8 +7,11 @@ interface DB extends DBSchema {
   state: { key: string; value: { version: number; schema?: number; lib: Library } }
   media: { key: string; value: Media }
 }
+// A separate loopback build keeps temporary work outside both the legacy
+// import store and the authenticated site.
+export const draftMode = import.meta.env?.MODE === 'draft' && location.hostname === '127.0.0.1'
 const localDatabase = () =>
-  openDB<DB>('pocalume', 1, {
+  openDB<DB>(draftMode ? 'pocalume-draft' : 'pocalume', 1, {
     upgrade(d) {
       d.createObjectStore('state')
       d.createObjectStore('media')

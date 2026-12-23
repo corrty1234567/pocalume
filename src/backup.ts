@@ -9,7 +9,7 @@ import {
 } from '@zip.js/zip.js'
 import type { Library } from './model'
 import { validate } from './validation'
-import { media, photos, type Media } from './storage'
+import { draftMode, media, photos, type Media } from './storage'
 import { cleanLegacyLibrary } from './migration'
 
 const parts = ['original', 'full', 'thumb'] as const
@@ -24,10 +24,14 @@ export async function exportData(lib: Library, read = media) {
       await zip.add(path, new BlobReader(m[part]))
     }
   }
-  await zip.add('pocalume.json', new TextReader(JSON.stringify({ schema: 2, lib, files })))
+  // Older clients must reject drafts instead of offering a destructive restore.
+  await zip.add(
+    'pocalume.json',
+    new TextReader(JSON.stringify({ schema: draftMode ? 'draft-1' : 2, lib, files })),
+  )
   const url = URL.createObjectURL(await zip.close())
   const a = document.createElement('a')
-  a.download = 'Pocalume-' + new Date().toISOString().slice(0, 10) + '.zip'
+  a.download = (draftMode ? 'Pocalume-draft-' : 'Pocalume-') + new Date().toISOString().slice(0, 10) + '.zip'
   a.href = url
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 60000)
@@ -41,7 +45,7 @@ export async function importData(file: File) {
     const json = entries.get('pocalume.json')
     if (!json || json.uncompressedSize > 200_000_000) throw Error('無法辨識備份')
     const { schema, lib, files } = JSON.parse(await json.getData(new TextWriter()))
-    if (schema !== 1 && schema !== 2) throw Error('備份版本不相容')
+    if (schema !== 1 && schema !== 2 && schema !== 'draft-1') throw Error('備份版本不相容')
     const checked = validate(schema === 1 ? cleanLegacyLibrary(lib) : lib)
     const images = new Map<string, Media>()
     for (const key of photos(checked)) {
@@ -62,7 +66,7 @@ export async function importData(file: File) {
       }
       images.set(key, item)
     }
-    return { checked, images }
+    return { checked, images, draft: schema === 'draft-1' }
   } finally {
     await zip.close()
   }

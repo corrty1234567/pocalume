@@ -7,6 +7,11 @@ import { ThumbnailCache } from './thumbnails'
 const table = 'pocalume_libraries'
 const parts = ['thumb', 'full', 'original'] as const
 const conflict = '其他裝置已更新圖鑑，請重新整理後再編輯。未覆蓋雲端資料。'
+export class CloudUnavailable extends Error {
+  constructor(readonly status: number) {
+    super('雲端圖鑑暫時無法連線，請稍後再試。')
+  }
+}
 type Snapshot = {
   revision: number
   library: Library
@@ -41,10 +46,11 @@ export class CloudLibrary {
     return this.client.from(table)
   }
   async read(): Promise<Snapshot> {
-    const { data, error } = await this.query()
+    const { data, error, status } = await this.query()
       .select('revision,library,objects')
       .eq('user_id', this.user.id)
       .maybeSingle()
+    if (error && status >= 500) throw new CloudUnavailable(status)
     if (error) throw Error('讀取失敗。請檢查網路、登入狀態和 Supabase 資料表設定。')
     if (!data) return { revision: 0, library: blank(), objects: {} }
     const library = validate(data.library)

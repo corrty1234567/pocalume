@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture } from './fixtures'
+import { appendDraft } from '../src/draft'
 import { cleanLegacyLibrary } from '../src/migration'
 import {
   savedOrder,
@@ -271,6 +272,28 @@ test('menu order is natural A-Z without changing custom entity ranks', () => {
     ['2', '10', '2.0'],
   )
 })
+test('draft merge keeps existing records, settings and order and ignores repeated IDs', () => {
+  const original = fixture()
+  const draft = fixture()
+  draft.settings.nickname = 'temporary'
+  draft.cardOrders = [draft.cards.map((c) => c.id).reverse()]
+  original.cardOrders = [original.cards.map((c) => c.id)]
+  const before = structuredClone(original)
+  const merged = appendDraft(original, draft)
+  assert.equal(merged.cards, 4)
+  assert.equal(merged.library.cards.length, 8)
+  assert.deepEqual(original, before)
+  assert.deepEqual(merged.library.settings, before.settings)
+  assert.deepEqual(merged.library.cardOrders, [...original.cardOrders, ...draft.cardOrders])
+  assert.deepEqual(merged.library.records, { ...original.records, ...draft.records })
+  draft.records[draft.cards[0].id] = { ...draft.records[draft.cards[0].id], notes: 'later edit' }
+  const again = appendDraft(merged.library, draft)
+  assert.equal(again.cards, 0)
+  assert.equal(again.entities, 0)
+  assert.equal(again.library.records[draft.cards[0].id].notes, '')
+  assert.deepEqual(again.library, merged.library)
+})
+
 test('orders match exact card sets only and replace just the matching permutation', () => {
   const lib = fixture()
   const [a, b, c, d] = lib.cards
