@@ -44,6 +44,7 @@ export type SheetOptions = {
   theme: number
   columns: number
   label: 'short' | 'title' | 'withoutSeries' | 'main' | 'none'
+  breaks: ReadonlyMap<string, string>
   member: boolean
   back: boolean
   owned: boolean
@@ -198,7 +199,7 @@ function wrapCaption(ctx: Pen, text: string) {
   return best
 }
 
-function layoutCaption(ctx: Pen, text: string) {
+function layoutCaption(ctx: Pen, text: string, manual: boolean) {
   const paragraphs = text
     .split(/\r?\n/)
     .map((s) => s.trim())
@@ -207,6 +208,13 @@ function layoutCaption(ctx: Pen, text: string) {
   ctx.font = labelFont(size)
   const width = Math.max(0, ...paragraphs.map((s) => ctx.measureText(s).width))
   const fitted = Math.floor((size * cardWidth) / Math.max(width, 1))
+  if (manual) {
+    // Honor the chosen lines exactly. fillText's maxWidth fits even a very
+    // long line inside its own column without adding another break.
+    const count = paragraphs.length
+    const height = count > 2 ? count * 18 : count === 2 ? 40 : count * 28
+    return { lines: paragraphs, size: Math.max(17, Math.min(count > 2 ? 17 : size, fitted)), height }
+  }
   if (paragraphs.length <= 1 && fitted >= 20)
     return { lines: paragraphs, size: Math.min(size, fitted), height: paragraphs.length ? 28 : 0 }
   ctx.font = labelFont(19)
@@ -217,7 +225,11 @@ function layoutCaption(ctx: Pen, text: string) {
   return { lines, size: 17, height: lines.length * 18 }
 }
 
-function labelFor(idx: Index, c: Card, mode: SheetOptions['label']) {
+export function captionKey(mode: SheetOptions['label'], card: Card) {
+  return mode + ':' + card.id
+}
+
+export function labelFor(idx: Index, c: Card, mode: SheetOptions['label']) {
   if (mode === 'none') return ''
   if (mode === 'main') return c.main || c.names[0] || ''
   if (mode === 'title' || mode === 'withoutSeries')
@@ -267,7 +279,8 @@ export async function renderSheet(
   const cols = Math.min(options.columns, cards.length)
   const rows = Math.ceil(cards.length / cols)
   const header = options.title.trim() ? 94 : 0
-  const labels = cards.map((c) => labelFor(idx, c, options.label))
+  const overrides = cards.map((c) => options.breaks.get(captionKey(options.label, c)))
+  const labels = cards.map((c, i) => overrides[i] ?? labelFor(idx, c, options.label))
   const members = cards.map((c) => (options.member ? idx.people(c) : ''))
   const types = cards.map((c) => idx.name(idx.links(c).type))
   const sample = [options.title, ...labels, ...members, ...types, '尚無圖片'].join('')
@@ -280,7 +293,7 @@ export async function renderSheet(
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw Error('無法建立圖鑑，請縮小匯出範圍。')
-  const captions = labels.map((label) => layoutCaption(ctx, label))
+  const captions = labels.map((label, i) => layoutCaption(ctx, label, overrides[i] !== undefined))
   const standardHeight = Math.min(40, Math.max(...captions.map((c) => c.height)))
   const memberHeight = options.member ? 23 : 0
   const tagHeight = 22
@@ -376,7 +389,14 @@ export async function renderSheet(
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(Error('無法輸出 PNG，請縮小匯出範圍。'))), 'image/png'),
     )
-    return { blob, failed, missing, width: canvas.width, height: canvas.height }
+    return {
+      blob,
+      failed,
+      missing,
+      width: canvas.width,
+      height: canvas.height,
+      lines: captions.map((c) => c.lines),
+    }
   } finally {
     canvas.width = canvas.height = 0
   }

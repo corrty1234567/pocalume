@@ -68,6 +68,45 @@
   background: var(--surface);
   font: inherit;
 }
+.sheet-breaks {
+  gap: 12px;
+}
+.sheet-breaks select {
+  flex: 1;
+  width: 0;
+  text-overflow: ellipsis;
+}
+.sheet-caption-sample {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: var(--shade);
+  border-radius: 12px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.sheet-caption-sample > :first-child {
+  width: 62px;
+  height: 96px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+.sheet-caption-sample strong {
+  display: block;
+  line-height: 1.3;
+  white-space: pre;
+  overflow-x: auto;
+}
+.sheet-caption-sample small {
+  display: block;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.sheet-breaks textarea {
+  font-size: 16px;
+}
 .sheet-palettes {
   display: grid;
   grid-template-columns: 1fr 1fr;
