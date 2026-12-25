@@ -74,7 +74,7 @@ export type SheetOptions = {
   columns: number
   label: 'short' | 'title' | 'withoutSeries' | 'main' | 'none' | 'custom'
   parts: ReadonlySet<CaptionPart>
-  breaks: ReadonlyMap<string, string>
+  captionEdits: ReadonlyMap<string, string>
   member: boolean
   back: boolean
   owned: boolean
@@ -230,11 +230,15 @@ function wrapCaption(ctx: Pen, text: string) {
   return best
 }
 
-function layoutCaption(ctx: Pen, text: string, manual: boolean) {
-  const paragraphs = text
+export function captionLines(text: string) {
+  return text
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean)
+}
+
+function layoutCaption(ctx: Pen, text: string, manual: boolean) {
+  const paragraphs = captionLines(text)
   const size = paragraphs.length <= 1 ? 26 : 19
   ctx.font = labelFont(size)
   const width = Math.max(0, ...paragraphs.map((s) => ctx.measureText(s).width))
@@ -257,7 +261,7 @@ function layoutCaption(ctx: Pen, text: string, manual: boolean) {
 }
 
 export function captionKey(card: Card, text: string, mode: SheetOptions['label']) {
-  // Never reuse a manual line break containing a field that has since been hidden.
+  // Keep edits tied to the original label so hiding a field also hides its edited text.
   return JSON.stringify([card.id, mode, text])
 }
 
@@ -334,7 +338,7 @@ export async function renderSheet(
   const rows = Math.ceil(cards.length / cols)
   const header = options.showTitle && options.title.trim() ? 94 : 0
   const originals = cards.map((c) => labelFor(idx, c, options.parts, records[c.id]))
-  const overrides = cards.map((c, i) => options.breaks.get(captionKey(c, originals[i], options.label)))
+  const overrides = cards.map((c, i) => options.captionEdits.get(captionKey(c, originals[i], options.label)))
   const labels = originals.map((text, i) => overrides[i] ?? text)
   const members = cards.map((c) => (options.member ? idx.people(c) : ''))
   const types = cards.map((c) => (options.showType ? idx.name(idx.links(c).type) : ''))
@@ -361,6 +365,7 @@ export async function renderSheet(
     throw Error('本頁沒有可顯示的內容，請勾選卡圖或其他小卡資訊。')
   const rowTop: number[] = []
   const rowHeights: number[] = []
+  const contentHeight = photoHeight + tagGap + tagHeight + textGap + memberHeight
   let nextY = margin + header
   for (let row = 0; row < rows; row++) {
     rowTop.push(nextY)
@@ -369,10 +374,17 @@ export async function renderSheet(
       ...captions.slice(row * cols, (row + 1) * cols).map((c) => c.height),
     )
     rowHeights.push(height)
-    nextY += photoHeight + tagGap + tagHeight + textGap + memberHeight + height + rowGap
+    nextY += contentHeight + height + rowGap
   }
   const w = 2 * margin + cols * (cardWidth + gap) - gap
   const h = nextY + margin - rowGap
+  // Use the same positions for drawing and selecting cards in the preview.
+  const positions = cards.map((_, i) => {
+    const row = Math.floor(i / cols)
+    const count = Math.min(cols, cards.length - row * cols)
+    const x = margin + ((cols - count) / 2 + (i % cols)) * (cardWidth + gap)
+    return { x, y: rowTop[row], height: contentHeight + rowHeights[row] }
+  })
   const scale = Math.min(1.8, Math.sqrt(13_000_000 / (w * h)), 7600 / h)
   canvas.width = Math.round(w * scale)
   canvas.height = Math.round(h * scale)
@@ -391,9 +403,7 @@ export async function renderSheet(
       const i = next++,
         c = cards[i]
       const row = Math.floor(i / cols)
-      const count = Math.min(cols, cards.length - row * cols)
-      const x = margin + ((cols - count) / 2 + (i % cols)) * (cardWidth + gap)
-      const y = rowTop[row]
+      const { x, y } = positions[i]
       const center = x + cardWidth / 2
       if (options.showPhoto) {
         const photo = options.back ? c.back : c.front
@@ -471,6 +481,12 @@ export async function renderSheet(
       missing,
       width: canvas.width,
       height: canvas.height,
+      spots: positions.map(({ x, y, height }) => ({
+        left: (x / w) * 100 + '%',
+        top: (y / h) * 100 + '%',
+        width: (cardWidth / w) * 100 + '%',
+        height: (height / h) * 100 + '%',
+      })),
     }
   } finally {
     canvas.width = canvas.height = 0

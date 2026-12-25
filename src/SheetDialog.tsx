@@ -5,7 +5,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  LayoutGrid,
   RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
+  Type,
   WrapText,
   ZoomIn,
 } from 'lucide-react'
@@ -13,6 +17,7 @@ import type { Card } from './model'
 import { IconBtn, Modal, Picture, Toggle, useApp } from './ui'
 import {
   captionKey,
+  captionLines,
   extraFields,
   labelFor,
   nameFields,
@@ -87,19 +92,22 @@ function ContentOptions({
   )
   return (
     <>
-      <div className="sheet-checks">
-        <Toggle value={options.showType} onChange={(showType) => change({ showType })}>
-          顯示卡類
-        </Toggle>
-        <Toggle value={options.member} onChange={(member) => change({ member })}>
-          顯示成員
-        </Toggle>
-        <Toggle value={options.owned} onChange={(owned) => change({ owned })}>
-          標記已收藏
-        </Toggle>
-        <Toggle value={options.back} onChange={(back) => change({ back })}>
-          使用卡背
-        </Toggle>
+      <div className="stack snug sheet-section">
+        <h3>小卡資訊</h3>
+        <div className="sheet-checks">
+          <Toggle value={options.showType} onChange={(showType) => change({ showType })}>
+            顯示卡類
+          </Toggle>
+          <Toggle value={options.member} onChange={(member) => change({ member })}>
+            顯示成員
+          </Toggle>
+          <Toggle value={options.owned} onChange={(owned) => change({ owned })}>
+            標記已收藏
+          </Toggle>
+          <Toggle value={options.back} onChange={(back) => change({ back })}>
+            使用卡背
+          </Toggle>
+        </div>
       </div>
       <label className="field">
         卡片標籤
@@ -157,80 +165,76 @@ function ContentOptions({
 function CaptionEditor({
   cards,
   offset,
+  index,
+  select,
   options,
   lines,
   change,
-  done,
 }: {
   cards: Card[]
   offset: number
+  index: number
+  select: (index: number) => void
   options: SheetOptions
   lines?: string[][]
   change: (patch: Partial<SheetOptions>) => void
-  done: () => void
 }) {
   const { idx, data } = useApp()
   const input = useRef<HTMLTextAreaElement>(null)
-  const [selected, select] = useState<number>()
-  const [warning, warn] = useState(false)
   const labels = useMemo(
-    () => cards.map((c) => labelFor(idx, c, options.parts, data.records[c.id])),
-    [cards, idx, options.parts, data.records],
+    () =>
+      cards.map((c) => {
+        const original = labelFor(idx, c, options.parts, data.records[c.id])
+        return { original, key: captionKey(c, original, options.label), people: idx.people(c) }
+      }),
+    [cards, idx, options.parts, options.label, data.records],
   )
-  const index = selected ?? Math.max(0, lines?.findIndex((row) => row.length > 1) ?? -1)
   const card = cards[index]
-  const original = labels[index]
-  const key = captionKey(card, original, options.label)
-  const value = options.breaks.get(key) ?? original
-  function pick(i: number) {
-    select(i)
-    warn(false)
-  }
+  const { original, key, people } = labels[index]
+  const value = options.captionEdits.get(key) ?? original
+  const edited = options.captionEdits.has(key)
+  const sample = lines?.[index] ?? captionLines(value)
   function edit(next?: string) {
-    pick(index)
-    if (next !== undefined && next.replace(/\s/g, '') !== original.replace(/\s/g, '')) {
-      warn(true)
-      return
-    }
-    const breaks = new Map(options.breaks)
-    if (next === undefined) breaks.delete(key)
-    else breaks.set(key, next)
-    change({ breaks })
+    select(index)
+    const captionEdits = new Map(options.captionEdits)
+    if (next === undefined) captionEdits.delete(key)
+    else captionEdits.set(key, next)
+    change({ captionEdits })
   }
   function insert() {
     const field = input.current!
     const pos = field.selectionStart
-    edit(value.slice(0, pos) + '\n' + value.slice(pos))
+    edit(value.slice(0, pos) + '\n' + value.slice(field.selectionEnd))
     field.focus()
     requestAnimationFrame(() => field.setSelectionRange(pos + 1, pos + 1))
   }
   return (
-    <div className="stack sheet-breaks">
-      <div className="row between">
-        <strong>自訂卡名換行</strong>
-        <button className="link" onClick={done}>
-          <Check />
-          完成
-        </button>
+    <div className="stack sheet-captions">
+      <div className="stack snug">
+        <div className="row between">
+          <h3>自訂卡名與換行</h3>
+          <small>{formats[options.label]}</small>
+        </div>
+        <small>點預覽選卡。修改只套用到這次圖鑑，原卡名會保留。</small>
       </div>
       <div className="row tight">
-        <IconBtn title="上一張小卡" disabled={index === 0} onClick={() => pick(index - 1)}>
+        <IconBtn title="上一張小卡" disabled={index === 0} onClick={() => select(index - 1)}>
           <ChevronLeft />
         </IconBtn>
-        <select aria-label="選擇要換行的小卡" value={index} onChange={(e) => pick(Number(e.target.value))}>
-          {cards.map((c, i) => (
-            <option key={c.id} value={i}>
+        <select aria-label="選擇要編輯的小卡" value={index} onChange={(e) => select(Number(e.target.value))}>
+          {labels.map((label, i) => (
+            <option key={cards[i].id} value={i}>
               {offset + i + 1}.{' '}
-              {options.breaks.has(captionKey(c, labels[i], options.label))
+              {options.captionEdits.has(label.key)
                 ? '〔已調整〕'
                 : (lines?.[i].length ?? 0) > 1
                   ? '〔多行〕'
                   : ''}
-              {idx.people(c)} · {labels[i] || '無卡名'}
+              {label.people} · {(options.captionEdits.get(label.key) ?? label.original).trim() || '無卡名'}
             </option>
           ))}
         </select>
-        <IconBtn title="下一張小卡" disabled={index === cards.length - 1} onClick={() => pick(index + 1)}>
+        <IconBtn title="下一張小卡" disabled={index === cards.length - 1} onClick={() => select(index + 1)}>
           <ChevronRight />
         </IconBtn>
       </div>
@@ -238,48 +242,59 @@ function CaptionEditor({
         <Picture photo={options.back ? card.back : card.front} />
         <div>
           <small>
-            {idx.people(card)} · 第 {offset + index + 1} 張
+            {people} · 第 {offset + index + 1} 張
           </small>
-          {lines?.[index]?.map((line, i) => (
-            <strong key={i}>{line}</strong>
-          ))}
-          {!lines && <span>更新預覽中…</span>}
+          {sample.length ? sample.map((line, i) => <strong key={i}>{line}</strong>) : <span>不顯示卡名</span>}
+          {edited && <small className="sheet-original">預設卡名　{original || '無卡名'}</small>}
         </div>
       </div>
-      <label className="field">
-        <span>卡名換行位置</span>
+      <div className="stack snug">
+        <div className="row between">
+          <label htmlFor="sheet-name">
+            <strong>輸出卡名</strong>
+          </label>
+          <button className="link" disabled={!edited} onClick={() => edit()}>
+            <RotateCcw />
+            還原預設
+          </button>
+        </div>
         <textarea
+          id="sheet-name"
           ref={input}
           rows={3}
           value={value}
-          disabled={!original}
-          placeholder="此格式沒有卡名"
+          placeholder="輸入卡名，留空可隱藏這張的卡名"
           spellCheck={false}
           onFocus={() => select(index)}
           onChange={(e) => edit(e.target.value)}
         />
-      </label>
-      <div className="row between">
-        <button className="btn soft" onClick={insert} disabled={!original}>
-          <WrapText />
-          插入換行
-        </button>
-        <button className="link" disabled={!options.breaks.has(key)} onClick={() => edit()}>
-          還原預設
-        </button>
+        <div className="row tight sheet-caption-tools">
+          <button className="btn soft" onClick={insert}>
+            <WrapText />
+            插入換行
+          </button>
+          <button
+            className="btn"
+            disabled={sample.length < 2 && !value.includes('\n')}
+            onClick={() => edit(captionLines(value).join(' '))}
+          >
+            合併為一行
+          </button>
+          <button className="link" disabled={!value} onClick={() => edit('')}>
+            清空
+          </button>
+        </div>
+        <small>按 Enter 換行，長行會縮字。留空可隱藏卡名。</small>
       </div>
-      {warning && (
-        <small className="sync-warn" role="alert">
-          只能調整空格和換行，請保留卡名文字。
-        </small>
-      )}
-      <small>
-        點選文字中間按 Enter 或「插入換行」。過長的行會縮字。只套用到這次圖鑑的「{formats[options.label]}
-        」，原卡名不會更動。
-      </small>
     </div>
   )
 }
+
+const panels = [
+  { id: 'layout', title: '版面設計', Icon: LayoutGrid },
+  { id: 'content', title: '顯示內容', Icon: SlidersHorizontal },
+  { id: 'captions', title: '編輯卡名', Icon: Type },
+] as const
 
 export function SheetDialog({ cards }: { cards: Card[] }) {
   const { idx, data, show: open } = useApp()
@@ -299,7 +314,7 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
       columns: Math.min(10, Math.round(Math.sqrt(cards.length * 1.2))),
       label: 'short',
       parts: new Set<CaptionPart>([...batchParts, 'fallback']),
-      breaks: new Map(),
+      captionEdits: new Map(),
       member: false,
       owned: false,
       back: false,
@@ -309,27 +324,36 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
   const [attempt, retry] = useState(0)
   const [progress, update] = useState(0)
   const [error, fail] = useState('')
-  const [result, show] = useState<Result & { url: string }>()
+  const [preview, show] = useState<
+    Result & { url: string; cards: Card[]; options: SheetOptions; attempt: number }
+  >()
   const [packing, pack] = useState(0)
-  const [editing, edit] = useState(false)
+  const [panel, setPanel] = useState<(typeof panels)[number]['id']>('layout')
+  const [selected, select] = useState<number>()
   const [beforePhotos, remember] = useState<SheetOptions>()
   const [lines, setLines] = useState<string[][]>()
   const size = options.columns * rowsPerPage
   const total = Math.ceil(cards.length / size)
   const current = useMemo(() => cards.slice(page * size, (page + 1) * size), [cards, size, page])
+  const result =
+    preview?.cards === current && preview.options === options && preview.attempt === attempt
+      ? preview
+      : undefined
+  const editing = panel === 'captions' && options.label !== 'none'
+  const index = selected ?? Math.max(0, lines?.findIndex((row) => row.length > 1) ?? -1)
   const name = ((options.showTitle && options.title.trim()) || '小卡圖鑑').replace(/[\\/:*?"<>|]/g, '_')
   const suffix = (i: number) => (total > 1 ? '-' + String(i + 1).padStart(2, '0') : '')
   function changePage(next: number) {
-    show(undefined)
+    select(undefined)
     setLines(undefined)
     go(next)
   }
   function change(patch: Partial<SheetOptions>) {
     if (patch.columns && patch.columns !== options.columns) go(0)
+    if (patch.columns || patch.parts) select(undefined)
     remember(undefined)
     setLines(undefined)
     set({ ...options, ...patch })
-    show(undefined)
   }
   function togglePhotosOnly() {
     if (beforePhotos) {
@@ -350,10 +374,15 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
     })
     remember(options)
   }
+  // Keep the last image visible while typing, but only offer the current result for download.
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview.url)
+    },
+    [preview],
+  )
   useEffect(() => {
     const controller = new AbortController()
-    let url = ''
-    show(undefined)
     fail('')
     update(0)
     const timer = setTimeout(async () => {
@@ -368,8 +397,7 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
           setLines,
         )
         if (controller.signal.aborted) return
-        url = URL.createObjectURL(image.blob)
-        show({ ...image, url })
+        show({ ...image, url: URL.createObjectURL(image.blob), cards: current, options, attempt })
       } catch (e) {
         if (!controller.signal.aborted) fail(e instanceof Error ? e.message : '製作失敗，請再試一次。')
       }
@@ -377,10 +405,22 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
     return () => {
       clearTimeout(timer)
       controller.abort()
-      if (url) URL.revokeObjectURL(url)
     }
   }, [current, idx, data.records, options, attempt])
 
+  function zoom() {
+    if (!result) return
+    open(
+      <Modal wide title="放大圖鑑">
+        <img
+          className="sheet-large"
+          src={result.url}
+          alt="圖鑑大圖"
+          style={{ width: Math.min(result.width, Math.max(650, options.columns * 150)) }}
+        />
+      </Modal>,
+    )
+  }
   async function downloadAll() {
     if (!result || packing) return
     pack(1)
@@ -443,38 +483,52 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
       }
     >
       <div className="sheet-editor">
-        <div className="sheet-preview stack snug">
+        <div className="sheet-preview">
           <div className="sheet-paper">
-            {result ? (
-              <button
-                className="sheet-zoom"
-                aria-label="放大圖鑑"
-                onClick={() =>
-                  open(
-                    <Modal wide title="放大圖鑑">
-                      <img
-                        className="sheet-large"
-                        src={result.url}
-                        alt="圖鑑大圖"
-                        style={{ width: Math.min(result.width, Math.max(650, options.columns * 150)) }}
-                      />
-                    </Modal>,
-                  )
-                }
+            {preview && (result || !error) && (
+              <div
+                className="sheet-print"
+                style={{
+                  aspectRatio: preview.width / preview.height,
+                  width: 'min(100cqw, ' + (100 * preview.width) / preview.height + 'cqh)',
+                }}
               >
-                <img src={result.url} alt="圖鑑預覽" />
-                <ZoomIn size={32} />
-              </button>
-            ) : (
-              <div className="stack snug" role="status">
-                <strong>{error ? '預覽失敗' : '正在製作圖鑑'}</strong>
-                <progress max={current.length} value={progress} />
+                <img src={preview.url} alt={result ? '圖鑑預覽' : ''} />
+                {editing &&
+                  preview.cards === current &&
+                  preview.spots.map((spot, i) => (
+                    <button
+                      key={current[i].id}
+                      aria-label={'編輯第 ' + (page * size + i + 1) + ' 張卡名'}
+                      aria-pressed={index === i}
+                      style={spot}
+                      disabled={!!packing}
+                      tabIndex={-1}
+                      className="sheet-spot"
+                      onClick={() => select(i)}
+                    />
+                  ))}
+                {!editing && result && (
+                  <button className="sheet-enlarge" aria-label="放大圖鑑" onClick={zoom} />
+                )}
               </div>
             )}
+            {!result && (!preview || error) && (
+              <div className="sheet-loading" role="status">
+                <strong>{error ? '預覽失敗' : '正在製作圖鑑'}</strong>
+                {!error && <progress max={current.length} value={progress} />}
+              </div>
+            )}
+            {result && (
+              <IconBtn title={editing ? '放大圖鑑' : '放大預覽'} onClick={zoom}>
+                <ZoomIn />
+              </IconBtn>
+            )}
           </div>
-          <div className="row between wrap">
+          <div className="sheet-meta row between wrap">
             <small>
               {cards.length} 張小卡{result ? ' · ' + result.width + ' × ' + result.height + ' px' : ''}
+              {preview && !result && !error && <span role="status"> · 更新預覽中…</span>}
             </small>
             {total > 1 && (
               <div className="row tight">
@@ -493,103 +547,123 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
                 </IconBtn>
               </div>
             )}
+            {!!result?.missing && (
+              <small>
+                本頁有 {result.missing} 張缺少{options.back ? '背面' : '正面'}圖片，已保留位置。
+              </small>
+            )}
+            {(!!result?.failed || error) && (
+              <button className="link red" disabled={!!packing} onClick={() => retry(attempt + 1)}>
+                <RefreshCw />
+                {result?.failed ? result.failed + ' 張載入失敗，' : ''}重新製作
+              </button>
+            )}
           </div>
-          {!!result?.missing && (
-            <small>
-              本頁有 {result.missing} 張缺少{options.back ? '背面' : '正面'}圖片，已保留位置。
-            </small>
-          )}
-          {(!!result?.failed || error) && (
-            <button className="link red" disabled={!!packing} onClick={() => retry(attempt + 1)}>
-              <RefreshCw />
-              {result?.failed ? result.failed + ' 張載入失敗，' : ''}重新製作
-            </button>
-          )}
         </div>
-        <fieldset className="sheet-options stack" disabled={!!packing}>
-          {editing ? (
-            <CaptionEditor
-              key={page}
-              cards={current}
-              offset={page * size}
-              options={options}
-              lines={lines}
-              change={change}
-              done={() => edit(false)}
-            />
-          ) : (
-            <>
-              <div className="stack snug">
-                <div className="row between">
-                  <Toggle value={options.showTitle} onChange={(showTitle) => change({ showTitle })}>
-                    顯示標題
-                  </Toggle>
-                  <button className="link" onClick={togglePhotosOnly}>
-                    {beforePhotos ? '還原顯示設定' : '只留卡圖'}
+        <fieldset className="sheet-options" disabled={!!packing}>
+          <div className="sheet-tabs" role="group" aria-label="圖鑑設定">
+            {panels.map(({ id, title, Icon }) => (
+              <button key={id} aria-pressed={panel === id} onClick={() => setPanel(id)}>
+                <Icon size={17} />
+                {title}
+              </button>
+            ))}
+          </div>
+          <div className="sheet-panel" key={panel}>
+            {panel === 'captions' &&
+              (options.label === 'none' ? (
+                <div className="stack snug">
+                  <h3>目前已隱藏卡名</h3>
+                  <button
+                    className="btn soft"
+                    onClick={() => change({ label: 'main', parts: new Set<CaptionPart>(['main']) })}
+                  >
+                    顯示主要卡名並編輯
                   </button>
                 </div>
-                <input
-                  aria-label="圖鑑標題"
-                  disabled={!options.showTitle}
-                  placeholder="留空可隱藏標題"
-                  maxLength={48}
-                  value={options.title}
-                  onChange={(e) => change({ title: e.target.value })}
+              ) : (
+                <CaptionEditor
+                  cards={current}
+                  offset={page * size}
+                  index={index}
+                  select={select}
+                  options={options}
+                  lines={lines}
+                  change={change}
                 />
-              </div>
-              <label className="field">
-                <span className="row between">
-                  每排張數<b>{options.columns} 張</b>
-                </span>
-                <input
-                  type="range"
-                  min="1"
-                  max={Math.min(cards.length, 12)}
-                  value={options.columns}
-                  disabled={cards.length === 1}
-                  onChange={(e) => change({ columns: Number(e.target.value) })}
-                />
-              </label>
-              <ContentOptions cards={cards} options={options} change={change} />
-              {options.label !== 'none' && (
-                <button className="btn soft" onClick={() => edit(true)}>
-                  <WrapText /> 自訂卡名換行
-                </button>
-              )}
-              <div className="field">
-                <span>配色</span>
-                <div className="sheet-palettes">
-                  {themes.map((t, i) => (
-                    <button
-                      key={t.name}
-                      aria-pressed={options.theme === i}
-                      onClick={() => change({ theme: i })}
-                    >
-                      <span
-                        style={{ background: 'linear-gradient(140deg,' + t.top + ',' + t.bottom + ')' }}
-                      />
-                      {t.name}
-                      {options.theme === i && <Check size={14} />}
+              ))}
+            {panel === 'content' && <ContentOptions cards={cards} options={options} change={change} />}
+            {panel === 'layout' && (
+              <div className="stack sheet-layout">
+                <div className="stack snug">
+                  <div className="row between">
+                    <Toggle value={options.showTitle} onChange={(showTitle) => change({ showTitle })}>
+                      顯示標題
+                    </Toggle>
+                    <button className="link" onClick={togglePhotosOnly}>
+                      {beforePhotos ? '還原顯示設定' : '只留卡圖'}
                     </button>
-                  ))}
+                  </div>
+                  <input
+                    aria-label="圖鑑標題"
+                    disabled={!options.showTitle}
+                    placeholder="留空可隱藏標題"
+                    maxLength={48}
+                    value={options.title}
+                    onChange={(e) => change({ title: e.target.value })}
+                  />
+                </div>
+                <label className="field">
+                  <span className="row between">
+                    每排張數<b>{options.columns} 張</b>
+                  </span>
+                  <input
+                    type="range"
+                    min="1"
+                    max={Math.min(cards.length, 12)}
+                    value={options.columns}
+                    disabled={cards.length === 1}
+                    onChange={(e) => change({ columns: Number(e.target.value) })}
+                  />
+                </label>
+                <div className="field">
+                  <span>配色</span>
+                  <div className="sheet-palettes">
+                    {themes.map((t, i) => (
+                      <button
+                        key={t.name}
+                        aria-pressed={options.theme === i}
+                        onClick={() => change({ theme: i })}
+                      >
+                        <span
+                          style={{ background: 'linear-gradient(140deg,' + t.top + ',' + t.bottom + ')' }}
+                        />
+                        {t.name}
+                        {options.theme === i && <Check size={14} />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="stack snug sheet-section">
+                  <h3>卡圖與裝飾</h3>
+                  <div className="sheet-checks">
+                    <Toggle value={options.showPhoto} onChange={(showPhoto) => change({ showPhoto })}>
+                      顯示卡圖
+                    </Toggle>
+                    <Toggle value={options.placeholder} onChange={(placeholder) => change({ placeholder })}>
+                      缺圖提示文字
+                    </Toggle>
+                    <Toggle value={options.frame} onChange={(frame) => change({ frame })}>
+                      彩色外框
+                    </Toggle>
+                    <Toggle value={options.ornaments} onChange={(ornaments) => change({ ornaments })}>
+                      裝飾圖案
+                    </Toggle>
+                  </div>
                 </div>
               </div>
-              <div className="sheet-checks">
-                <Toggle value={options.showPhoto} onChange={(showPhoto) => change({ showPhoto })}>
-                  顯示卡圖
-                </Toggle>
-                <Toggle value={options.placeholder} onChange={(placeholder) => change({ placeholder })}>
-                  缺圖提示文字
-                </Toggle>
-                <Toggle value={options.frame} onChange={(frame) => change({ frame })}>
-                  彩色外框
-                </Toggle>
-                <Toggle value={options.ornaments} onChange={(ornaments) => change({ ornaments })}>
-                  裝飾圖案
-                </Toggle>
-              </div>
-            </>
-          )}
+            )}
+          </div>
         </fieldset>
       </div>
     </Modal>
