@@ -1,5 +1,5 @@
 import { imageBlob } from './storage'
-import type { Card, Index, Library } from './model'
+import { display, type Card, type Collection, type Index, type Library } from './model'
 
 export const themes = [
   {
@@ -39,11 +39,41 @@ export const themes = [
     tint: '#f2f2f5',
   },
 ]
+export const nameFields = {
+  group: '團體名稱',
+  series: '系列名稱',
+  main: '主要卡名',
+  aliases: '其他卡名',
+} as const
+export const extraFields = {
+  category: '系列分類',
+  released: '發行日期',
+  status: '收藏狀態',
+  qty: '持有數量',
+  date: '入手日期',
+  price: '入手價格',
+  notes: '小卡備註',
+  personal: '個人備註',
+} as const
+export type CaptionPart =
+  | keyof typeof nameFields
+  | keyof typeof extraFields
+  | 'channel'
+  | 'batchName'
+  | 'fallback'
+  | `field:${string}`
 export type SheetOptions = {
   title: string
+  showTitle: boolean
+  frame: boolean
+  ornaments: boolean
+  showPhoto: boolean
+  placeholder: boolean
+  showType: boolean
   theme: number
   columns: number
-  label: 'short' | 'title' | 'withoutSeries' | 'main' | 'none'
+  label: 'short' | 'title' | 'withoutSeries' | 'main' | 'none' | 'custom'
+  parts: ReadonlySet<CaptionPart>
   breaks: ReadonlyMap<string, string>
   member: boolean
   back: boolean
@@ -96,8 +126,8 @@ function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptio
     gradient.addColorStop(1, t.bottom)
     ctx.fillStyle = gradient
     ctx.fillRect(0, 0, w, h)
-    const nx = Math.round(w / 110),
-      ny = Math.round(h / 110)
+    const nx = options.ornaments ? Math.round(w / 110) : 0,
+      ny = options.ornaments ? Math.round(h / 110) : 0
     for (let i = 0; i < nx; i++)
       for (const y of [edge / 2, h - edge / 2])
         ornament(ctx, ((i + 0.5) * w) / nx, y, i % 2 ? 10 : 16, heart && i % 2 === 0, '#ffffff36')
@@ -116,13 +146,14 @@ function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptio
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, w, h)
   }
-  const title = options.title.trim()
+  const title = options.showTitle ? options.title.trim() : ''
   if (!title) return
   const room = w - 2 * edge - 96
   ctx.font = '900 54px ' + font
   ctx.fillStyle = t.ink
-  const width = Math.min(room - 60, ctx.measureText(title).width)
+  const width = Math.min(room - (options.ornaments ? 60 : 0), ctx.measureText(title).width)
   ctx.fillText(title, w / 2, edge + 80, width)
+  if (!options.ornaments) return
   for (const side of [-1, 1]) {
     const x = w / 2 + side * (width / 2 + 24)
     ornament(ctx, x, edge + 80, 15, heart, t.accent)
@@ -225,18 +256,40 @@ function layoutCaption(ctx: Pen, text: string, manual: boolean) {
   return { lines, size: 17, height: lines.length * 18 }
 }
 
-export function captionKey(mode: SheetOptions['label'], card: Card) {
-  return mode + ':' + card.id
+export function captionKey(card: Card, text: string, mode: SheetOptions['label']) {
+  // Never reuse a manual line break containing a field that has since been hidden.
+  return JSON.stringify([card.id, mode, text])
 }
 
-export function labelFor(idx: Index, c: Card, mode: SheetOptions['label']) {
-  if (mode === 'none') return ''
-  if (mode === 'main') return c.main || c.names[0] || ''
-  if (mode === 'title' || mode === 'withoutSeries')
-    return idx.title(c, { includeSeries: mode === 'title', includeType: false, preserveBreaks: true })
+export function labelFor(idx: Index, c: Card, parts: ReadonlySet<CaptionPart>, record?: Collection) {
+  if (!parts.size) return ''
+  const source = idx.links(c)
+  const series = idx.get(source.series)
   const batch = idx.get(c.batch)
-  const short = [idx.channel(batch), batch?.name].filter((s) => s && s !== '不適用').join(' ')
-  return short || c.main || c.names[0] || ''
+  const main = c.main || c.names[0] || ''
+  const channel = idx.channel(batch)
+  const hasBatchText = [channel, batch?.name].some((s) => s?.trim() && s.trim() !== '不適用')
+  const sections: string[] = []
+  function add(key: CaptionPart, text?: string) {
+    if (parts.has(key) && text?.trim() && text.trim() !== '不適用') sections.push(text.trim())
+  }
+  add('group', idx.name(source.group))
+  add('series', series?.name)
+  add('category', series?.category)
+  add('released', series?.date)
+  add('channel', channel)
+  add('batchName', batch?.name)
+  for (const field of idx.fields(source)) add(`field:${field.id}`, display(c.values[field.id]))
+  if (parts.has('main')) add('main', main)
+  else if (!hasBatchText) add('fallback', main)
+  add('aliases', c.names.filter((n) => n !== main).join('、'))
+  add('status', record?.status ?? '未收藏')
+  add('qty', '×' + (record?.qty ?? 0))
+  add('date', record?.date && '入手 ' + record.date)
+  add('price', record?.price && '價格 ' + record.price)
+  add('notes', c.notes)
+  add('personal', record?.notes)
+  return sections.join(' ')
 }
 
 async function drawPhoto(ctx: Pen, key: string, x: number, y: number, signal: AbortSignal) {
@@ -272,18 +325,20 @@ export async function renderSheet(
   options: SheetOptions,
   signal: AbortSignal,
   progress: (done: number) => void,
+  onLayout?: (lines: string[][]) => void,
 ) {
   const t = themes[options.theme]
-  const edge = options.theme === 3 ? 0 : 74
+  const edge = options.frame && options.theme !== 3 ? 74 : 0
   const margin = edge + 48
-  const cols = Math.min(options.columns, cards.length)
+  const cols = options.columns
   const rows = Math.ceil(cards.length / cols)
-  const header = options.title.trim() ? 94 : 0
-  const overrides = cards.map((c) => options.breaks.get(captionKey(options.label, c)))
-  const labels = cards.map((c, i) => overrides[i] ?? labelFor(idx, c, options.label))
+  const header = options.showTitle && options.title.trim() ? 94 : 0
+  const originals = cards.map((c) => labelFor(idx, c, options.parts, records[c.id]))
+  const overrides = cards.map((c, i) => options.breaks.get(captionKey(c, originals[i], options.label)))
+  const labels = originals.map((text, i) => overrides[i] ?? text)
   const members = cards.map((c) => (options.member ? idx.people(c) : ''))
-  const types = cards.map((c) => idx.name(idx.links(c).type))
-  const sample = [options.title, ...labels, ...members, ...types, '尚無圖片'].join('')
+  const types = cards.map((c) => (options.showType ? idx.name(idx.links(c).type) : ''))
+  const sample = [header ? options.title : '', ...labels, ...members, ...types, '尚無圖片'].join('')
   await Promise.all(
     ['Nunito Variable', 'Noto Sans TC Variable'].map((name) =>
       document.fonts.load('800 29px "' + name + '"', sample).catch(() => []),
@@ -294,12 +349,16 @@ export async function renderSheet(
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw Error('無法建立圖鑑，請縮小匯出範圍。')
   const captions = labels.map((label, i) => layoutCaption(ctx, label, overrides[i] !== undefined))
+  onLayout?.(captions.map((caption) => caption.lines))
   const standardHeight = Math.min(40, Math.max(...captions.map((c) => c.height)))
   const memberHeight = options.member ? 23 : 0
-  const tagHeight = 22
-  const tagGap = 3
-  const textGap = 3
-  const rowGap = 3
+  const photoHeight = options.showPhoto ? cardHeight : 0
+  const tagHeight = options.showType ? 22 : 0
+  const tagGap = photoHeight && tagHeight ? 3 : 0
+  const textGap = (standardHeight || memberHeight) && (photoHeight || tagHeight) ? 3 : 0
+  const rowGap = photoHeight && (tagHeight || memberHeight || standardHeight) ? 3 : gap
+  if (!photoHeight && !tagHeight && !memberHeight && !standardHeight)
+    throw Error('本頁沒有可顯示的內容，請勾選卡圖或其他小卡資訊。')
   const rowTop: number[] = []
   const rowHeights: number[] = []
   let nextY = margin + header
@@ -310,7 +369,7 @@ export async function renderSheet(
       ...captions.slice(row * cols, (row + 1) * cols).map((c) => c.height),
     )
     rowHeights.push(height)
-    nextY += cardHeight + tagGap + tagHeight + memberHeight + (height ? textGap + height : 0) + rowGap
+    nextY += photoHeight + tagGap + tagHeight + textGap + memberHeight + height + rowGap
   }
   const w = 2 * margin + cols * (cardWidth + gap) - gap
   const h = nextY + margin - rowGap
@@ -331,42 +390,59 @@ export async function renderSheet(
       signal.throwIfAborted()
       const i = next++,
         c = cards[i]
-      const x = margin + (i % cols) * (cardWidth + gap)
-      const y = rowTop[Math.floor(i / cols)]
+      const row = Math.floor(i / cols)
+      const count = Math.min(cols, cards.length - row * cols)
+      const x = margin + ((cols - count) / 2 + (i % cols)) * (cardWidth + gap)
+      const y = rowTop[row]
       const center = x + cardWidth / 2
-      const photo = options.back ? c.back : c.front
-      let loaded = false
-      if (photo) {
-        try {
-          await drawPhoto(pen, photo.key, x, y, signal)
-          loaded = true
-        } catch {
-          signal.throwIfAborted()
-          failed++
+      if (options.showPhoto) {
+        const photo = options.back ? c.back : c.front
+        let loaded = false
+        if (photo) {
+          try {
+            await drawPhoto(pen, photo.key, x, y, signal)
+            loaded = true
+          } catch {
+            signal.throwIfAborted()
+            failed++
+          }
+        } else missing++
+        if (!loaded) {
+          box(pen, x, y, cardWidth, cardHeight, cardRadius, t.tint)
+          if (options.ornaments)
+            ornament(
+              pen,
+              center,
+              y + (options.placeholder ? 146 : 170),
+              34,
+              options.theme === 0,
+              t.accent + '80',
+            )
+          pen.fillStyle = t.accent
+          pen.font = '700 23px ' + font
+          if (options.placeholder)
+            pen.fillText(
+              photo ? '載入失敗' : options.back ? '尚無卡背' : '尚無圖片',
+              center,
+              y + (options.ornaments ? 208 : 170),
+            )
         }
-      } else missing++
-      if (!loaded) {
-        box(pen, x, y, cardWidth, cardHeight, cardRadius, t.tint)
-        ornament(pen, center, y + 146, 34, options.theme === 0, t.accent + '80')
-        pen.fillStyle = t.accent
-        pen.font = '700 23px ' + font
-        pen.fillText(photo ? '載入失敗' : options.back ? '尚無卡背' : '尚無圖片', center, y + 208)
+        if (options.owned && records[c.id]?.status === '已收藏') {
+          box(pen, x + cardWidth - 53, y + cardHeight - 53, 44, 44, 22, t.accent)
+          pen.strokeStyle = '#fff'
+          pen.lineWidth = 4
+          pen.stroke()
+          pen.beginPath()
+          pen.moveTo(x + cardWidth - 42, y + cardHeight - 32)
+          pen.lineTo(x + cardWidth - 34, y + cardHeight - 24)
+          pen.lineTo(x + cardWidth - 20, y + cardHeight - 39)
+          pen.stroke()
+        }
       }
-      if (options.owned && records[c.id]?.status === '已收藏') {
-        box(pen, x + cardWidth - 53, y + cardHeight - 53, 44, 44, 22, t.accent)
-        pen.strokeStyle = '#fff'
-        pen.lineWidth = 4
-        pen.stroke()
-        pen.beginPath()
-        pen.moveTo(x + cardWidth - 42, y + cardHeight - 32)
-        pen.lineTo(x + cardWidth - 34, y + cardHeight - 24)
-        pen.lineTo(x + cardWidth - 20, y + cardHeight - 39)
-        pen.stroke()
-      }
-      const tagY = y + cardHeight + tagGap
+      const tagY = y + photoHeight + tagGap
       const caption = captions[i]
       const tagOffset = caption.height && !options.member ? 2 : 0
-      drawTag(pen, types[i], center, tagY + tagOffset, tagHeight, t)
+      if (types[i]) drawTag(pen, types[i], center, tagY + tagOffset, tagHeight, t)
       const textY = tagY + tagHeight
       if (options.member) {
         pen.fillStyle = t.accent
@@ -375,7 +451,7 @@ export async function renderSheet(
       }
       pen.fillStyle = t.ink
       pen.font = labelFont(caption.size)
-      const extra = rowHeights[Math.floor(i / cols)] - caption.height
+      const extra = rowHeights[row] - caption.height
       const top = textY + textGap + memberHeight + Math.min(3, extra / 2)
       caption.lines.forEach((line, j) =>
         pen.fillText(line, center, top + ((j + 0.5) * caption.height) / caption.lines.length, cardWidth),
@@ -395,7 +471,6 @@ export async function renderSheet(
       missing,
       width: canvas.width,
       height: canvas.height,
-      lines: captions.map((c) => c.lines),
     }
   } finally {
     canvas.width = canvas.height = 0

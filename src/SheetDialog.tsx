@@ -1,8 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Download, RefreshCw, WrapText, ZoomIn } from 'lucide-react'
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  RefreshCw,
+  WrapText,
+  ZoomIn,
+} from 'lucide-react'
 import type { Card } from './model'
 import { IconBtn, Modal, Picture, Toggle, useApp } from './ui'
-import { captionKey, labelFor, renderSheet, rowsPerPage, themes, type SheetOptions } from './sheet'
+import {
+  captionKey,
+  extraFields,
+  labelFor,
+  nameFields,
+  renderSheet,
+  rowsPerPage,
+  themes,
+  type CaptionPart,
+  type SheetOptions,
+} from './sheet'
 import './sheet.css'
 
 type Result = Awaited<ReturnType<typeof renderSheet>>
@@ -12,7 +31,127 @@ const formats: Record<SheetOptions['label'], string> = {
   main: '主要卡名',
   title: '完整卡名',
   withoutSeries: '完整卡名（系列名稱除外）',
-  none: '不顯示卡名（保留卡類）',
+  none: '不顯示卡名',
+  custom: '自訂組合',
+}
+
+const batchParts = ['channel', 'batchName'] as const
+
+function ContentOptions({
+  cards,
+  options,
+  change,
+}: {
+  cards: Card[]
+  options: SheetOptions
+  change: (patch: Partial<SheetOptions>) => void
+}) {
+  const { idx } = useApp()
+  const fields = useMemo(() => {
+    const types = new Set(cards.map((c) => idx.links(c).type))
+    return [...types].flatMap((type) =>
+      (idx.get(type)?.fields ?? []).map((f) => ({
+        key: `field:${f.id}` as const,
+        name: (types.size > 1 ? idx.name(type) + ' · ' : '') + f.name,
+        inTitle: f.inTitle,
+      })),
+    )
+  }, [cards, idx])
+  const { parts } = options
+  function preset(label: SheetOptions['label']) {
+    const next = new Set<CaptionPart>()
+    if (label === 'short' || label === 'title' || label === 'withoutSeries') {
+      for (const k of batchParts) next.add(k)
+    }
+    if (label === 'short') next.add('fallback')
+    if (label === 'title') next.add('series')
+    if (label === 'main' || label === 'title' || label === 'withoutSeries') next.add('main')
+    if (label === 'title' || label === 'withoutSeries') {
+      for (const f of fields) if (f.inTitle) next.add(f.key)
+    }
+    change({ label, parts: next })
+  }
+  function toggle(keys: readonly CaptionPart[], checked: boolean) {
+    const next = new Set(parts)
+    for (const k of keys) {
+      if (checked) next.add(k)
+      else next.delete(k)
+    }
+    if (next.has('main') || !batchParts.some((k) => next.has(k))) next.delete('fallback')
+    change({ parts: next, label: next.size ? 'custom' : 'none' })
+  }
+  const field = (key: CaptionPart, label: string) => (
+    <Toggle key={key} value={parts.has(key)} onChange={(v) => toggle([key], v)}>
+      {label}
+    </Toggle>
+  )
+  return (
+    <>
+      <div className="sheet-checks">
+        <Toggle value={options.showType} onChange={(showType) => change({ showType })}>
+          顯示卡類
+        </Toggle>
+        <Toggle value={options.member} onChange={(member) => change({ member })}>
+          顯示成員
+        </Toggle>
+        <Toggle value={options.owned} onChange={(owned) => change({ owned })}>
+          標記已收藏
+        </Toggle>
+        <Toggle value={options.back} onChange={(back) => change({ back })}>
+          使用卡背
+        </Toggle>
+      </div>
+      <label className="field">
+        卡片標籤
+        <select value={options.label} onChange={(e) => preset(e.target.value as SheetOptions['label'])}>
+          {Object.entries(formats).map(([id, text]) => (
+            <option
+              key={id}
+              value={id}
+              disabled={id === 'custom'}
+              hidden={id === 'custom' && options.label !== 'custom'}
+            >
+              {text}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="sheet-fields stack snug">
+        <div className="sheet-batch stack snug">
+          <Toggle value={batchParts.some((k) => parts.has(k))} onChange={(v) => toggle(batchParts, v)}>
+            批次
+          </Toggle>
+          <div className="sheet-checks">
+            {field('channel', '通路')}
+            {field('batchName', '批次名稱')}
+          </div>
+        </div>
+        <div className="sheet-checks">
+          {Object.entries(nameFields).map(([k, v]) => field(k as keyof typeof nameFields, v))}
+        </div>
+        {!parts.has('main') &&
+          batchParts.some((k) => parts.has(k)) &&
+          field('fallback', '無通路與批次名稱時顯示主要卡名')}
+        {!!fields.length && (
+          <details>
+            <summary>
+              卡類自訂欄位 <ChevronDown />
+            </summary>
+            <div className="stack snug">{fields.map((f) => field(f.key, f.name))}</div>
+          </details>
+        )}
+        <details>
+          <summary>
+            更多資訊與個人紀錄 <ChevronDown />
+          </summary>
+          <div className="sheet-checks">
+            {Object.entries(extraFields).map(([k, v]) => field(k as keyof typeof extraFields, v))}
+          </div>
+          <small>勾選的內容會出現在下載的圖片中。</small>
+        </details>
+      </div>
+    </>
+  )
 }
 
 function CaptionEditor({
@@ -30,15 +169,18 @@ function CaptionEditor({
   change: (patch: Partial<SheetOptions>) => void
   done: () => void
 }) {
-  const { idx } = useApp()
+  const { idx, data } = useApp()
   const input = useRef<HTMLTextAreaElement>(null)
   const [selected, select] = useState<number>()
   const [warning, warn] = useState(false)
-  const labels = useMemo(() => cards.map((c) => labelFor(idx, c, options.label)), [cards, idx, options.label])
+  const labels = useMemo(
+    () => cards.map((c) => labelFor(idx, c, options.parts, data.records[c.id])),
+    [cards, idx, options.parts, data.records],
+  )
   const index = selected ?? Math.max(0, lines?.findIndex((row) => row.length > 1) ?? -1)
   const card = cards[index]
-  const key = captionKey(options.label, card)
   const original = labels[index]
+  const key = captionKey(card, original, options.label)
   const value = options.breaks.get(key) ?? original
   function pick(i: number) {
     select(i)
@@ -79,7 +221,7 @@ function CaptionEditor({
           {cards.map((c, i) => (
             <option key={c.id} value={i}>
               {offset + i + 1}.{' '}
-              {options.breaks.has(captionKey(options.label, c))
+              {options.breaks.has(captionKey(c, labels[i], options.label))
                 ? '〔已調整〕'
                 : (lines?.[i].length ?? 0) > 1
                   ? '〔多行〕'
@@ -147,9 +289,16 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
     const group = cards.every((c) => idx.links(c).group === first.group)
     return {
       title: series ? idx.name(first.series) : group ? idx.name(first.group) : '我的小卡圖鑑',
+      showTitle: true,
+      frame: true,
+      ornaments: true,
+      placeholder: true,
+      showType: true,
+      showPhoto: true,
       theme: 0,
       columns: Math.min(10, Math.round(Math.sqrt(cards.length * 1.2))),
       label: 'short',
+      parts: new Set<CaptionPart>([...batchParts, 'fallback']),
       breaks: new Map(),
       member: false,
       owned: false,
@@ -163,19 +312,43 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
   const [result, show] = useState<Result & { url: string }>()
   const [packing, pack] = useState(0)
   const [editing, edit] = useState(false)
+  const [beforePhotos, remember] = useState<SheetOptions>()
+  const [lines, setLines] = useState<string[][]>()
   const size = options.columns * rowsPerPage
   const total = Math.ceil(cards.length / size)
   const current = useMemo(() => cards.slice(page * size, (page + 1) * size), [cards, size, page])
-  const name = (options.title.trim() || '小卡圖鑑').replace(/[\\/:*?"<>|]/g, '_')
+  const name = ((options.showTitle && options.title.trim()) || '小卡圖鑑').replace(/[\\/:*?"<>|]/g, '_')
   const suffix = (i: number) => (total > 1 ? '-' + String(i + 1).padStart(2, '0') : '')
   function changePage(next: number) {
     show(undefined)
+    setLines(undefined)
     go(next)
   }
   function change(patch: Partial<SheetOptions>) {
-    if (patch.columns) go(0)
+    if (patch.columns && patch.columns !== options.columns) go(0)
+    remember(undefined)
+    setLines(undefined)
     set({ ...options, ...patch })
     show(undefined)
+  }
+  function togglePhotosOnly() {
+    if (beforePhotos) {
+      change(beforePhotos)
+      return
+    }
+    change({
+      showPhoto: true,
+      showTitle: false,
+      showType: false,
+      member: false,
+      label: 'none',
+      parts: new Set(),
+      owned: false,
+      placeholder: false,
+      ornaments: false,
+      frame: false,
+    })
+    remember(options)
   }
   useEffect(() => {
     const controller = new AbortController()
@@ -185,7 +358,15 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
     update(0)
     const timer = setTimeout(async () => {
       try {
-        const image = await renderSheet(current, idx, data.records, options, controller.signal, update)
+        const image = await renderSheet(
+          current,
+          idx,
+          data.records,
+          options,
+          controller.signal,
+          update,
+          setLines,
+        )
         if (controller.signal.aborted) return
         url = URL.createObjectURL(image.blob)
         show({ ...image, url })
@@ -332,21 +513,49 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
               cards={current}
               offset={page * size}
               options={options}
-              lines={result?.lines}
+              lines={lines}
               change={change}
               done={() => edit(false)}
             />
           ) : (
             <>
-              <label className="field">
-                圖鑑標題
+              <div className="stack snug">
+                <div className="row between">
+                  <Toggle value={options.showTitle} onChange={(showTitle) => change({ showTitle })}>
+                    顯示標題
+                  </Toggle>
+                  <button className="link" onClick={togglePhotosOnly}>
+                    {beforePhotos ? '還原顯示設定' : '只留卡圖'}
+                  </button>
+                </div>
                 <input
+                  aria-label="圖鑑標題"
+                  disabled={!options.showTitle}
                   placeholder="留空可隱藏標題"
                   maxLength={48}
                   value={options.title}
                   onChange={(e) => change({ title: e.target.value })}
                 />
+              </div>
+              <label className="field">
+                <span className="row between">
+                  每排張數<b>{options.columns} 張</b>
+                </span>
+                <input
+                  type="range"
+                  min="1"
+                  max={Math.min(cards.length, 12)}
+                  value={options.columns}
+                  disabled={cards.length === 1}
+                  onChange={(e) => change({ columns: Number(e.target.value) })}
+                />
               </label>
+              <ContentOptions cards={cards} options={options} change={change} />
+              {options.label !== 'none' && (
+                <button className="btn soft" onClick={() => edit(true)}>
+                  <WrapText /> 自訂卡名換行
+                </button>
+              )}
               <div className="field">
                 <span>配色</span>
                 <div className="sheet-palettes">
@@ -365,46 +574,18 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
                   ))}
                 </div>
               </div>
-              <label className="field">
-                <span className="row between">
-                  每排張數<b>{options.columns} 張</b>
-                </span>
-                <input
-                  type="range"
-                  min="1"
-                  max={Math.min(cards.length, 12)}
-                  value={options.columns}
-                  disabled={cards.length === 1}
-                  onChange={(e) => change({ columns: Number(e.target.value) })}
-                />
-              </label>
-              <label className="field">
-                卡片標籤
-                <select
-                  value={options.label}
-                  onChange={(e) => change({ label: e.target.value as SheetOptions['label'] })}
-                >
-                  {Object.entries(formats).map(([id, text]) => (
-                    <option key={id} value={id}>
-                      {text}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {options.label !== 'none' && (
-                <button className="btn soft" onClick={() => edit(true)}>
-                  <WrapText /> 自訂卡名換行
-                </button>
-              )}
-              <div className="stack snug">
-                <Toggle value={options.member} onChange={(member) => change({ member })}>
-                  顯示成員
+              <div className="sheet-checks">
+                <Toggle value={options.showPhoto} onChange={(showPhoto) => change({ showPhoto })}>
+                  顯示卡圖
                 </Toggle>
-                <Toggle value={options.owned} onChange={(owned) => change({ owned })}>
-                  標記已收藏
+                <Toggle value={options.placeholder} onChange={(placeholder) => change({ placeholder })}>
+                  缺圖提示文字
                 </Toggle>
-                <Toggle value={options.back} onChange={(back) => change({ back })}>
-                  使用卡背
+                <Toggle value={options.frame} onChange={(frame) => change({ frame })}>
+                  彩色外框
+                </Toggle>
+                <Toggle value={options.ornaments} onChange={(ornaments) => change({ ornaments })}>
+                  裝飾圖案
                 </Toggle>
               </div>
             </>

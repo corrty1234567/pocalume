@@ -55,7 +55,68 @@
   padding: 0;
   border: none;
   margin: 0;
-  gap: 15px;
+  gap: 12px;
+}
+@media (min-width: 701px) {
+  .sheet-preview {
+    position: sticky;
+    top: 0;
+  }
+}
+.sheet-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+.sheet-options .toggle {
+  gap: 7px;
+  min-height: 26px;
+  overflow-wrap: anywhere;
+}
+.sheet-options input[type='checkbox'] {
+  flex-shrink: 0;
+}
+.sheet-fields {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+.sheet-batch {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.sheet-batch > .toggle {
+  font-weight: 700;
+}
+.sheet-batch .sheet-checks {
+  padding-left: 12px;
+  border-left: 2px solid var(--soft);
+  margin-left: 7px;
+}
+.sheet-fields > .toggle {
+  font-size: 12px;
+}
+.sheet-fields details {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.sheet-fields summary {
+  justify-content: space-between;
+  min-height: 26px;
+}
+.sheet-fields details[open] summary {
+  margin-bottom: 8px;
+}
+.sheet-fields details[open] svg {
+  transform: rotate(180deg);
+}
+.sheet-fields small {
+  display: block;
+  margin-top: 8px;
+}
+.sheet-options input:disabled {
+  background: var(--shade);
+  color: var(--muted);
 }
 .sheet-options b {
   color: var(--accent);

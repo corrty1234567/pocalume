@@ -211,6 +211,105 @@ test('PNG lets the user move automatic breaks without changing the card or other
   await edit.click()
   await expect(text).toHaveValue('sa 2.0')
 })
+test('PNG toggles individual fields and centers one or two remaining cards', async ({ page }) => {
+  const lib = fixture()
+  lib.entities
+    .find((e) => e.kind === 'type')!
+    .fields.push({
+      id: 'edition',
+      name: '版本',
+      help: '',
+      type: 'text',
+      visible: true,
+      inTitle: true,
+      initial: '',
+      options: [],
+      required: false,
+    })
+  lib.cards.push({ ...lib.cards[0], id: 'one-more' })
+  lib.cards.forEach((c, i) => {
+    c.created = 10 - i
+    c.main = '花園'
+    c.values.edition = '限定'
+  })
+  lib.records[lib.cards[0].id].notes = '不公開'
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByText('製作圖鑑').click()
+  const modal = page.getByRole('dialog')
+  const image = modal.getByAltText('圖鑑預覽')
+  const check = (name: string) => modal.getByRole('checkbox', { name, exact: true })
+  await modal.getByRole('slider').press('ArrowRight')
+  await expect(modal.getByRole('slider')).toHaveValue('3')
+  await expect(image).toBeVisible()
+  await page.evaluate(() => {
+    const ctx = CanvasRenderingContext2D.prototype
+    const rect = ctx.roundRect,
+      text = ctx.fillText
+    const labels: string[] = [],
+      centers: number[][] = []
+    Object.assign(window, { labels, centers })
+    ctx.roundRect = function (...args) {
+      if (args[2] === 220 && args[3] === 340) centers.push([args[0] + 110, args[1]])
+      rect.apply(this, args)
+    }
+    ctx.fillText = function (...args) {
+      labels.push(args[0])
+      text.apply(this, args)
+    }
+  })
+  async function drawn() {
+    await expect(image).toBeVisible({ timeout: 12000 })
+    return page.evaluate(() => {
+      const { labels, centers } = window as unknown as { labels: string[]; centers: number[][] }
+      return { labels: labels.splice(0), centers: centers.splice(0) }
+    })
+  }
+  await check('顯示卡類').uncheck()
+  const first = await drawn()
+  expect(first.labels).not.toContain('測試卡類')
+  expect(first.labels).not.toContain('不公開')
+  expect(first.labels).toContain('sa 2.0')
+  const positions = first.centers.sort((a, b) => a[1] - b[1] || a[0] - b[0])
+  expect(positions).toHaveLength(5)
+  expect(positions[3][0] + positions[4][0]).toBe(positions[0][0] + positions[2][0])
+  expect(positions[4][0] - positions[3][0]).toBe(positions[1][0] - positions[0][0])
+  await page.screenshot({ path: 'test-results/sheet-fields.png' })
+  await modal.getByRole('button', { name: '自訂卡名換行' }).click()
+  await modal.getByLabel('卡名換行位置').fill('sa\n2.0')
+  await drawn()
+  await modal.getByRole('button', { name: '完成' }).click()
+  await check('批次名稱').uncheck()
+  const channel = await drawn()
+  expect(channel.labels.filter((s) => s === 'sa')).toHaveLength(5)
+  expect(channel.labels).not.toContain('2.0')
+  await check('批次').uncheck()
+  await check('批次名稱').check()
+  const batch = await drawn()
+  expect(batch.labels.filter((s) => s === '2.0')).toHaveLength(5)
+  expect(batch.labels).not.toContain('sa')
+  await check('批次').uncheck()
+  await check('主要卡名').check()
+  await modal.getByText('卡類自訂欄位').click()
+  await check('版本').check()
+  expect((await drawn()).labels).toContain('限定 花園')
+  await check('版本').uncheck()
+  expect((await drawn()).labels).toContain('花園')
+  await modal.getByRole('slider').press('ArrowRight')
+  await drawn()
+  await modal.getByRole('button', { name: '只留卡圖' }).click()
+  const photos = await drawn()
+  expect(photos.labels).toEqual([])
+  const last = photos.centers.sort((a, b) => a[1] - b[1] || a[0] - b[0])
+  expect(last[4][0] * 2).toBe(last[0][0] + last[3][0])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: 'test-results/sheet-only-photos.png' })
+  expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await modal.getByRole('button', { name: '還原顯示設定' }).click()
+  await expect(check('主要卡名')).toBeChecked()
+  await expect(check('顯示卡類')).not.toBeChecked()
+  await expect(check('顯示標題')).toBeChecked()
+})
 test('90-card PNG fits ten columns and nine rows on one sheet', async ({ page }) => {
   const lib = fixture()
   lib.entities.find((e) => e.kind === 'channel')!.short = 'Tower Records (Shibuya)'
