@@ -200,9 +200,21 @@ function ornament(ctx: Pen, x: number, y: number, size: number, heart: boolean, 
   ctx.restore()
 }
 
+const titleFont = '900 54px ' + font
 const titleLineHeight = 64
+const titleOrnamentOffset = 24
+const titleOrnamentSize = 15
+const sheetPadding = 48
 
-function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptions, title: string[]) {
+function frame(
+  ctx: Pen,
+  w: number,
+  h: number,
+  edge: number,
+  options: SheetOptions,
+  title: string[],
+  titleWidth: number,
+) {
   const t = themes[options.theme]
   const heart = t.motif === 'heart'
   if (edge) {
@@ -233,20 +245,18 @@ function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptio
     ctx.fillRect(0, 0, w, h)
   }
   if (!title.length) return
-  const room = w - 2 * edge - 96
-  const available = room - (options.ornaments ? 60 : 0)
-  ctx.font = '900 54px ' + font
+  const room = w - 2 * (edge + sheetPadding)
+  ctx.font = titleFont
   ctx.fillStyle = t.ink
-  const width = Math.min(available, Math.max(...title.map((line) => ctx.measureText(line).width)))
   title.forEach((line, i) => {
-    if (line) ctx.fillText(line, w / 2, edge + 80 + i * titleLineHeight, available)
+    if (line) ctx.fillText(line, w / 2, edge + 80 + i * titleLineHeight)
   })
   if (!options.ornaments) return
   const centerY = edge + 80 + ((title.length - 1) * titleLineHeight) / 2
   for (const side of [-1, 1]) {
-    const x = w / 2 + side * (width / 2 + 24)
-    ornament(ctx, x, centerY, 15, heart, t.accent)
-    if (room - width > 156) {
+    const x = w / 2 + side * (titleWidth / 2 + titleOrnamentOffset)
+    ornament(ctx, x, centerY, titleOrnamentSize, heart, t.accent)
+    if (room - titleWidth > 156) {
       ctx.beginPath()
       ctx.moveTo(x + side * 29, centerY)
       ctx.lineTo(w / 2 + (side * room) / 2, centerY)
@@ -422,7 +432,7 @@ export async function renderSheet(
 ) {
   const t = themes[options.theme]
   const edge = options.frame && t.motif !== 'plain' ? 74 : 0
-  const margin = edge + 48
+  const margin = edge + sheetPadding
   const cols = options.columns
   const rows = Math.ceil(cards.length / cols)
   const title =
@@ -472,23 +482,29 @@ export async function renderSheet(
     rowHeights.push(height)
     nextY += contentHeight + height + rowGap
   }
-  const w = 2 * margin + cols * (cardWidth + gap) - gap
+  // Size the paper to the widest line at its natural font width, including both ornaments.
+  ctx.font = titleFont
+  const titleWidth = Math.max(0, ...title.map((line) => ctx.measureText(line).width))
+  const decorations = options.ornaments && title.length ? 2 * (titleOrnamentOffset + titleOrnamentSize) : 0
+  const gridWidth = cols * (cardWidth + gap) - gap
+  const w = 2 * margin + Math.max(gridWidth, Math.ceil(titleWidth) + decorations)
   const h = nextY + margin - rowGap
   // Use the same positions for drawing and selecting cards in the preview.
   const positions = cards.map((_, i) => {
     const row = Math.floor(i / cols)
     const count = Math.min(cols, cards.length - row * cols)
-    const x = margin + ((cols - count) / 2 + (i % cols)) * (cardWidth + gap)
+    const rowWidth = count * (cardWidth + gap) - gap
+    const x = (w - rowWidth) / 2 + (i % cols) * (cardWidth + gap)
     return { x, y: rowTop[row], height: contentHeight + rowHeights[row] }
   })
-  const scale = Math.min(1.8, Math.sqrt(13_000_000 / (w * h)), 7600 / h)
+  const scale = Math.min(1.8, Math.sqrt(13_000_000 / (w * h)), 7600 / Math.max(w, h))
   canvas.width = Math.round(w * scale)
   canvas.height = Math.round(h * scale)
   ctx.scale(canvas.width / w, canvas.height / h)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.imageSmoothingQuality = 'high'
-  frame(ctx, w, h, edge, options, title)
+  frame(ctx, w, h, edge, options, title, titleWidth)
   let next = 0,
     done = 0,
     failed = 0,

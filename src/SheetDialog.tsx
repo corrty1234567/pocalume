@@ -615,7 +615,7 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
                     value={options.title}
                     onChange={(e) => change({ title: e.target.value })}
                   />
-                  <small>按 Enter 換行，留空可隱藏標題。</small>
+                  <small>長標題會自動加寬圖鑑。按 Enter 換行，留空可隱藏標題。</small>
                 </div>
                 <label className="field">
                   <span className="row between">

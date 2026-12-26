@@ -124,6 +124,57 @@ test('PNG multiline titles leave room above the cards and new themes change the 
   await expect(preview).toBeVisible()
   expect(await modal.locator('.sheet-panel').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
 })
+test('PNG widens the paper for the longest title line and keeps every row centered', async ({ page }) => {
+  const lib = fixture()
+  lib.cards.push({ ...lib.cards[0], id: 'last-card' })
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByText('製作圖鑑').click()
+  const modal = page.getByRole('dialog')
+  const title = modal.getByLabel('圖鑑標題')
+  const preview = modal.getByAltText('圖鑑預覽')
+  async function width() {
+    await expect(preview).toBeVisible()
+    return preview.evaluate((img: HTMLImageElement) => img.naturalWidth)
+  }
+  await modal.getByRole('slider').press('ArrowRight')
+  await expect(modal.getByRole('slider')).toHaveValue('3')
+  const original = await width()
+  const long = "MINIVE & IVE'S 2027 SGaaaaeeeeee"
+  await page.evaluate((long) => {
+    const ctx = CanvasRenderingContext2D.prototype
+    const draw = ctx.fillText
+    ctx.fillText = function (...args) {
+      if (args[0] === long) {
+        const measured = this.measureText(long).width
+        if ((args[3] ?? Infinity) < measured || 2 * args[1] < measured) throw Error('Compressed title')
+      }
+      draw.apply(this, args)
+    }
+  }, long)
+  await title.fill(long)
+  const expanded = await width()
+  expect(expanded).toBeGreaterThan(original)
+  await preview.screenshot({ path: 'test-results/sheet-wide-title.png' })
+  await title.fill('我的收藏\n' + long)
+  expect(await width()).toBe(expanded)
+  await modal.getByRole('button', { name: '編輯卡名' }).click()
+  const spots = await modal.locator('.sheet-spot').evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const { left, width } = (button as HTMLElement).style
+      return parseFloat(left) + parseFloat(width) / 2
+    }),
+  )
+  expect(spots).toHaveLength(5)
+  expect(spots[0] + spots[2]).toBeCloseTo(100)
+  expect(spots[3] + spots[4]).toBeCloseTo(100)
+  expect(spots[1] - spots[0]).toBeCloseTo(spots[4] - spots[3])
+  await modal.getByRole('button', { name: '版面設計' }).click()
+  await modal.getByRole('checkbox', { name: '裝飾圖案' }).uncheck()
+  expect(await width()).toBeLessThan(expanded)
+  await title.fill('我的收藏')
+  expect(await width()).toBe(original)
+})
 test('PNG wraps complete long card names before the next row', async ({ page }) => {
   const lib = fixture()
   const name = '特別限定版 SuperLongNameWithoutAnySpaces123456789\n最後\n一段'
