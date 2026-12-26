@@ -159,6 +159,9 @@ export const defaultTypography = {
   titleScale: 100,
   subtitleScale: 100,
   captionScale: 100,
+  titleLineSpacing: 100,
+  subtitleLineSpacing: 100,
+  headingSpacing: 100,
 }
 export type SheetOptions = {
   title: string
@@ -223,6 +226,7 @@ function layoutHeadings(ctx: Pen, options: SheetOptions) {
   const styles = options.typography
   let width = 0,
     height = 0
+  let previousLeading = 0
   const blocks = []
   for (const kind of ['title', 'subtitle'] as const) {
     const main = kind === 'title'
@@ -231,25 +235,35 @@ function layoutHeadings(ctx: Pen, options: SheetOptions) {
     const lines = text.split(/\r?\n/).map((line) => line.trim())
     const scale = (main ? styles.titleScale : styles.subtitleScale) / 100
     const family = headingFonts[main ? styles.titleFont : styles.subtitleFont]
-    const face = (main ? '900 ' : '700 ') + (main ? 54 : 32) * scale + 'px ' + family
+    const size = (main ? 54 : 32) * scale
+    const face = (main ? '900 ' : '700 ') + size + 'px ' + family
     const lineHeight = (main ? 64 : 40) * scale
+    const leading = (lineHeight - size) / 2
+    const spacing = main ? styles.titleLineSpacing : styles.subtitleLineSpacing
+    const step = (lineHeight * spacing) / 100
     ctx.font = face
     const lineWidth = Math.max(...lines.map((line) => ctx.measureText(line).width))
     const decoration = main && options.ornaments ? scale : 0
     width = Math.max(width, lineWidth + 2 * (24 + 15) * decoration)
-    if (blocks.length) height += 6
+    // Scale only the space between the two text blocks, including their inner padding.
+    if (blocks.length) height += ((previousLeading + 6 + leading) * styles.headingSpacing) / 100
+    else height += leading
+    const firstY = height + size / 2
+    const lastY = firstY + (lines.length - 1) * step
     blocks.push({
       lines,
       face,
-      lineHeight,
+      step,
+      firstY,
+      lastY,
       lineWidth,
       decoration,
-      top: height,
       color: main ? theme.ink : theme.accent,
     })
-    height += lines.length * lineHeight
+    height = lastY + size / 2
+    previousLeading = leading
   }
-  return { blocks, width: Math.ceil(width), height: height ? height + 30 : 0 }
+  return { blocks, width: Math.ceil(width), height: height ? height + previousLeading + 30 : 0 }
 }
 
 function frame(
@@ -291,15 +305,15 @@ function frame(
   }
   const room = w - 2 * (edge + sheetPadding)
   for (const block of headings.blocks) {
-    const { lines, lineHeight, lineWidth, decoration } = block
-    const top = edge + sheetPadding + block.top
+    const { lines, firstY, lastY, step, lineWidth, decoration } = block
+    const top = edge + sheetPadding
     ctx.font = block.face
     ctx.fillStyle = block.color
     lines.forEach((line, i) => {
-      if (line) ctx.fillText(line, w / 2, top + (i + 0.5) * lineHeight)
+      if (line) ctx.fillText(line, w / 2, top + firstY + i * step)
     })
     if (!decoration) continue
-    const centerY = top + (lines.length * lineHeight) / 2
+    const centerY = top + (firstY + lastY) / 2
     for (const side of [-1, 1]) {
       const x = w / 2 + side * (lineWidth / 2 + 24 * decoration)
       ornament(ctx, x, centerY, 15 * decoration, heart, t.accent)

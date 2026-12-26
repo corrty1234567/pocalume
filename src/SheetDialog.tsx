@@ -45,6 +45,55 @@ const formats: Record<SheetOptions['label'], string> = {
 
 const batchParts = ['channel', 'batchName'] as const
 
+function PercentageControl({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+}: {
+  label: string
+  value: number
+  onChange: (value: number) => void
+  min: number
+  max: number
+}) {
+  const [draft, setDraft] = useState<string>()
+  return (
+    <>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        value={value}
+        aria-label={label}
+        aria-valuetext={value + '%'}
+        onChange={(e) => onChange(e.target.valueAsNumber)}
+      />
+      <div className="sheet-percent">
+        <input
+          type="number"
+          min={min}
+          max={max}
+          value={draft ?? value}
+          aria-label={label + '百分比'}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            const n = e.target.valueAsNumber
+            if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.round(n))))
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+          onBlur={() => setDraft(undefined)}
+        />
+        <span>%</span>
+      </div>
+    </>
+  )
+}
+
 function FontScale({
   label,
   value,
@@ -58,9 +107,6 @@ function FontScale({
   face?: HeadingFont
   onFace?: (face: HeadingFont) => void
 }) {
-  const [draft, setDraft] = useState<string>()
-  const min = 50,
-    max = 200
   return (
     <div className="sheet-scale">
       <span>{label}</span>
@@ -77,35 +123,7 @@ function FontScale({
       ) : (
         <small>全部小卡</small>
       )}
-      <input
-        type="range"
-        min={min}
-        max={max}
-        value={value}
-        aria-label={label + '字級'}
-        aria-valuetext={value + '%'}
-        onChange={(e) => onChange(e.target.valueAsNumber)}
-      />
-      <div className="sheet-percent">
-        <input
-          type="number"
-          min={min}
-          max={max}
-          value={draft ?? value}
-          aria-label={label + '字級百分比'}
-          onFocus={(e) => e.target.select()}
-          onChange={(e) => {
-            setDraft(e.target.value)
-            const n = e.target.valueAsNumber
-            if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.round(n))))
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-          }}
-          onBlur={() => setDraft(undefined)}
-        />
-        <span>%</span>
-      </div>
+      <PercentageControl label={label + '字級'} min={50} max={200} value={value} onChange={onChange} />
     </div>
   )
 }
@@ -124,6 +142,21 @@ function TextOptions({
   const { typography, showTitle, showSubtitle } = options
   const update = (patch: Partial<typeof typography>) => change({ typography: { ...typography, ...patch } })
   const captions = options.label !== 'none'
+  const spacing = (key: 'titleLineSpacing' | 'subtitleLineSpacing' | 'headingSpacing', label: string) => {
+    const between = key === 'headingSpacing'
+    return (
+      <div className="sheet-scale">
+        <span className="sheet-spacing-label">{label}</span>
+        <PercentageControl
+          label={label}
+          min={between ? 0 : 85}
+          max={between ? 400 : 200}
+          value={typography[key]}
+          onChange={(value) => update({ [key]: value })}
+        />
+      </div>
+    )
+  }
   return (
     <>
       <div className="stack snug">
@@ -195,6 +228,11 @@ function TextOptions({
             />
           )}
           {captions && <small>卡名字級套用至所有小卡，換行時會按比例縮小。</small>}
+          {showTitle && showSubtitle && spacing('headingSpacing', '標題與次標題間距')}
+          {showTitle && options.title.trim().includes('\n') && spacing('titleLineSpacing', '標題行距')}
+          {showSubtitle &&
+            options.subtitle.trim().includes('\n') &&
+            spacing('subtitleLineSpacing', '次標題行距')}
         </div>
       )}
     </>

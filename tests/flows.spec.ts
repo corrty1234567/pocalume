@@ -258,6 +258,68 @@ test('PNG title, subtitle and all captions scale independently including wrapped
   for (const name of ['標題', '次標題', '卡名']) await expect(size(name)).toHaveValue('100')
   await expect(modal.getByLabel('圖鑑次標題')).toHaveValue('SUMMER\n夏季限定')
 })
+test('PNG heading spacing affects only the requested gaps and moves the card grid with the text', async ({
+  page,
+}) => {
+  await openWithState(page, fixture())
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByText('製作圖鑑').click()
+  const modal = page.getByRole('dialog')
+  const preview = modal.getByAltText('圖鑑預覽')
+  const slider = (name: string) => modal.getByRole('slider', { name, exact: true })
+  const field = (name: string) => modal.getByRole('spinbutton', { name: name + '百分比', exact: true })
+  await expect(slider('標題行距')).toHaveCount(0)
+  await expect(slider('標題與次標題間距')).toHaveCount(0)
+  await modal.getByRole('checkbox', { name: '顯示次標題' }).check()
+  await expect(slider('標題與次標題間距')).toHaveValue('100')
+  await page.evaluate(() => {
+    const ctx = CanvasRenderingContext2D.prototype
+    const draw = ctx.fillText
+    const ys: Record<string, number> = {}
+    Object.assign(window, { ys })
+    ctx.fillText = function (...args) {
+      ys[args[0]] = args[2]
+      draw.apply(this, args)
+    }
+  })
+  async function positions() {
+    await expect(preview).toBeVisible()
+    return preview.evaluate((img: HTMLImageElement) => {
+      const { ys } = window as unknown as { ys: Record<string, number> }
+      const { SUMMER, COLLECTION, 夏季限定, 特典小卡 } = ys
+      return { SUMMER, COLLECTION, 夏季限定, 特典小卡, height: img.naturalHeight }
+    })
+  }
+  await modal.getByLabel('圖鑑標題').fill('SUMMER\nCOLLECTION')
+  await modal.getByLabel('圖鑑次標題').fill('夏季限定\n特典小卡')
+  const base = await positions()
+  expect(base.COLLECTION - base.SUMMER).toBe(64)
+  expect(base.夏季限定 - base.COLLECTION).toBe(58)
+  expect(base.特典小卡 - base.夏季限定).toBe(40)
+  await field('標題行距').fill('125')
+  await field('次標題行距').fill('150')
+  await field('標題與次標題間距').fill('200')
+  const adjusted = await positions()
+  expect(adjusted.SUMMER).toBe(base.SUMMER)
+  expect(adjusted.COLLECTION - adjusted.SUMMER).toBe(80)
+  expect(adjusted.夏季限定 - adjusted.COLLECTION).toBe(73)
+  expect(adjusted.特典小卡 - adjusted.夏季限定).toBe(60)
+  expect(adjusted.height).toBeGreaterThan(base.height)
+  await page.screenshot({ path: 'test-results/sheet-spacing.png' })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await slider('標題與次標題間距').press('Home')
+  const close = await positions()
+  expect(close.夏季限定 - close.COLLECTION).toBe(43)
+  expect(close.特典小卡 - close.夏季限定).toBe(60)
+  await slider('次標題行距').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: 'test-results/sheet-spacing-mobile.png' })
+  expect(await modal.locator('.sheet-panel').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await modal.getByRole('button', { name: '重設樣式' }).click()
+  expect(await positions()).toEqual(base)
+  await modal.getByLabel('圖鑑次標題').fill('單行')
+  await expect(slider('次標題行距')).toHaveCount(0)
+  await expect(slider('標題與次標題間距')).toBeVisible()
+})
 test('PNG wraps complete long card names before the next row', async ({ page }) => {
   const lib = fixture()
   const name = '特別限定版 SuperLongNameWithoutAnySpaces123456789\n最後\n一段'

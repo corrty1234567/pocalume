@@ -180,6 +180,9 @@ dialog:has(.sheet-editor) :is(.modal-head, .modal-foot) {
 .sheet-scale > span {
   font-weight: 650;
 }
+.sheet-spacing-label {
+  grid-column: span 2;
+}
 .sheet-scale small {
   text-align: center;
 }
