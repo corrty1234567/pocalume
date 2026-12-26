@@ -7,6 +7,7 @@ import {
   RotateCcw,
   RotateCw,
   Scan,
+  SlidersHorizontal,
   Trash2,
   Undo2,
   ZoomIn,
@@ -14,6 +15,7 @@ import {
 import { uid, type Photo, type Transform } from './model'
 import { imageBlob, stage } from './storage'
 import { fresh, frame, ratio } from './crop'
+import { adjustPixels, neutralTone, toneKeys, toneLabels, type Tone } from './color'
 import { IconBtn, Modal, Picture, useApp } from './ui'
 
 type Source = HTMLImageElement
@@ -34,12 +36,18 @@ function draw(canvas: HTMLCanvasElement, img: Source, t: Transform, width: numbe
   const { x, y, height, scale, a } = frame(img.width, img.height, t, width)
   canvas.width = width
   canvas.height = Math.round(height)
-  const ctx = canvas.getContext('2d')!
+  const ctx = canvas.getContext('2d', { willReadFrequently: width === 660 })!
   ctx.imageSmoothingQuality = 'high'
   ctx.translate(width / 2 + x, height / 2 + y)
   ctx.rotate(a)
   ctx.scale(t.flipX ? -scale : scale, t.flipY ? -scale : scale)
   ctx.drawImage(img, -img.width / 2, -img.height / 2)
+  const tone = t.tone
+  if (tone && toneKeys.some((key) => tone[key] !== 0)) {
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    adjustPixels(pixels.data, tone)
+    ctx.putImageData(pixels, 0, 0)
+  }
 }
 async function encode(img: Source, crop: Transform, width: number) {
   const canvas = document.createElement('canvas')
@@ -62,6 +70,49 @@ async function storeImage(original: Blob, img: Source, crop: Transform) {
 export async function autoCrop(f: File) {
   return storeImage(f, await decode(f), fresh(true))
 }
+
+function ToneSlider({
+  name,
+  value,
+  onChange,
+}: {
+  name: keyof Tone
+  value: number
+  onChange: (v: number) => void
+}) {
+  const label = toneLabels[name]
+  const [empty, setEmpty] = useState(false)
+  return (
+    <div className={'tone-row ' + name}>
+      <span>{label}</span>
+      <input
+        aria-label={label}
+        type="range"
+        min="-100"
+        max="100"
+        step="1"
+        value={value}
+        onChange={(e) => onChange(e.currentTarget.valueAsNumber)}
+      />
+      <input
+        aria-label={label + '數值'}
+        type="number"
+        min="-100"
+        max="100"
+        step="1"
+        value={empty ? '' : value}
+        onFocus={(e) => e.target.select()}
+        onBlur={() => setEmpty(false)}
+        onChange={(e) => {
+          const n = e.currentTarget.valueAsNumber
+          setEmpty(Number.isNaN(n))
+          onChange(Number.isNaN(n) ? 0 : Math.max(-100, Math.min(100, Math.round(n))))
+        }}
+      />
+    </div>
+  )
+}
+
 export function CropModal({
   file,
   photo,
@@ -79,6 +130,8 @@ export function CropModal({
   const canvas = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ x: number; y: number } | null>(null)
   const [t, set] = useState(photo?.crop || fresh(card))
+  const [mode, setMode] = useState<'crop' | 'tone'>('crop')
+  const tone = t.tone ?? neutralTone
   const [before, view] = useState(false)
   const [error, fail] = useState('')
   const [busy, wait] = useState(false)
@@ -107,7 +160,10 @@ export function CropModal({
         img.width * scale,
         img.height * scale,
       )
-    } else draw(c, img, t, 660)
+    } else {
+      const id = requestAnimationFrame(() => draw(c, img, t, 660))
+      return () => cancelAnimationFrame(id)
+    }
   }, [img, t, before])
   function change(p: Partial<Transform>) {
     if (!img) return
@@ -127,121 +183,170 @@ export function CropModal({
     }
   }
   return (
-    <Modal title={card ? '編輯小卡圖片' : '裁切圖片'} ok="套用裁切" onOk={save} busy={busy} error={error}>
-      <div className="cropper stack">
-        <div className="row center">
-          <button className={'pill ' + (before ? 'active' : '')} onClick={() => view(true)}>
-            原圖
-          </button>
-          <button className={'pill ' + (!before ? 'active' : '')} onClick={() => view(false)}>
-            裁切預覽{card ? ' 11∶17' : ''}
-          </button>
-        </div>
-        <div className="cropstage">
-          <canvas
-            ref={canvas}
-            style={{
-              aspectRatio: t.ratio,
-              width: 'min(100%, ' + 40 * t.ratio + 'dvh, ' + 420 * t.ratio + 'px)',
-            }}
-            aria-label="拖曳調整圖片位置"
-            onPointerDown={(e) => {
-              if (before) return
-              e.currentTarget.setPointerCapture(e.pointerId)
-              drag.current = { x: e.clientX, y: e.clientY }
-            }}
-            onPointerUp={() => (drag.current = null)}
-            onLostPointerCapture={() => (drag.current = null)}
-            onPointerMove={(e) => {
-              if (!drag.current) return
-              const b = e.currentTarget.getBoundingClientRect()
-              change({
-                x: t.x + (e.clientX - drag.current.x) / b.width,
-                y: t.y + (e.clientY - drag.current.y) / b.height,
-              })
-              drag.current = { x: e.clientX, y: e.clientY }
-            }}
-          />
-        </div>
-        {!card && (
+    <Modal
+      wide={card}
+      title={card ? '編輯小卡圖片' : '裁切圖片'}
+      ok={card ? '套用編輯' : '套用裁切'}
+      onOk={save}
+      busy={busy}
+      error={error}
+    >
+      <div className={card ? 'cropper card-cropper' : 'cropper stack'}>
+        <div className="crop-preview stack">
           <div className="row center">
-            {[
-              [1, '正方形'],
-              [4 / 3, '橫向'],
-              [3 / 4, '直向'],
-            ].map(([v, l]) => (
-              <button
-                key={l}
-                className={'pill ' + (v === t.ratio ? 'active' : '')}
-                onClick={() => change({ ratio: +v })}
-              >
-                {l}
-              </button>
-            ))}
+            <button className={'pill ' + (before ? 'active' : '')} onClick={() => view(true)}>
+              原圖
+            </button>
+            <button className={'pill ' + (!before ? 'active' : '')} onClick={() => view(false)}>
+              {card ? '編輯預覽 11∶17' : '裁切預覽'}
+            </button>
           </div>
-        )}
-        <div className="row center tools">
-          <IconBtn title="向左旋轉" onClick={() => change({ angle: (t.angle - 90) % 360 })}>
-            <RotateCcw />
-          </IconBtn>
-          <IconBtn title="向右旋轉" onClick={() => change({ angle: (t.angle + 90) % 360 })}>
-            <RotateCw />
-          </IconBtn>
-          <IconBtn
-            title="水平翻轉"
-            className={t.flipX ? 'active' : ''}
-            onClick={() => change({ flipX: !t.flipX })}
-          >
-            <FlipHorizontal2 />
-          </IconBtn>
-          <IconBtn
-            title="垂直翻轉"
-            className={t.flipY ? 'active' : ''}
-            onClick={() => change({ flipY: !t.flipY })}
-          >
-            <FlipVertical2 />
-          </IconBtn>
-          <IconBtn title="自動置中" onClick={() => change({ x: 0, y: 0 })}>
-            <Scan />
-          </IconBtn>
-          <IconBtn title="重設" onClick={() => change(fresh(card))}>
-            <Undo2 />
-          </IconBtn>
+          <div className="cropstage">
+            <canvas
+              ref={canvas}
+              style={{
+                aspectRatio: t.ratio,
+                width: 'min(100%, ' + 40 * t.ratio + 'dvh, ' + 420 * t.ratio + 'px)',
+              }}
+              aria-label="拖曳調整圖片位置"
+              onPointerDown={(e) => {
+                if (before) return
+                e.currentTarget.setPointerCapture(e.pointerId)
+                drag.current = { x: e.clientX, y: e.clientY }
+              }}
+              onPointerUp={() => (drag.current = null)}
+              onLostPointerCapture={() => (drag.current = null)}
+              onPointerMove={(e) => {
+                if (!drag.current) return
+                const b = e.currentTarget.getBoundingClientRect()
+                change({
+                  x: t.x + (e.clientX - drag.current.x) / b.width,
+                  y: t.y + (e.clientY - drag.current.y) / b.height,
+                })
+                drag.current = { x: e.clientX, y: e.clientY }
+              }}
+            />
+          </div>
         </div>
-        <label className="row">
-          <ZoomIn size={18} />
-          縮放
-          <input
-            type="range"
-            min="1"
-            max="5"
-            step=".01"
-            value={t.zoom}
-            onChange={(e) => change({ zoom: +e.target.value })}
-          />
-          <span>{Math.round(t.zoom * 100)}%</span>
-        </label>
-        <label className="row">
-          <RotateCw size={18} />
-          角度
-          <input
-            type="range"
-            min="-360"
-            max="360"
-            step=".1"
-            value={t.angle}
-            onChange={(e) => change({ angle: +e.target.value })}
-          />
-          <input
-            aria-label="旋轉角度"
-            type="number"
-            min="-360"
-            max="360"
-            step=".1"
-            value={t.angle}
-            onChange={(e) => change({ angle: +e.target.value % 360 })}
-          />
-        </label>
+        <div className="crop-controls stack" data-mode={mode}>
+          {card && (
+            <div className="crop-modes" role="group" aria-label="圖片編輯工具">
+              <button aria-pressed={mode === 'crop'} onClick={() => setMode('crop')}>
+                <Crop size={16} />
+                裁切
+              </button>
+              <button aria-pressed={mode === 'tone'} onClick={() => setMode('tone')}>
+                <SlidersHorizontal size={16} />
+                調色
+              </button>
+            </div>
+          )}
+          <div className="crop-geometry stack">
+            {card && <h3>裁切與旋轉</h3>}
+            {!card && (
+              <div className="row center">
+                {[
+                  [1, '正方形'],
+                  [4 / 3, '橫向'],
+                  [3 / 4, '直向'],
+                ].map(([v, l]) => (
+                  <button
+                    key={l}
+                    className={'pill ' + (v === t.ratio ? 'active' : '')}
+                    onClick={() => change({ ratio: +v })}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="row center tools">
+              <IconBtn title="向左旋轉" onClick={() => change({ angle: (t.angle - 90) % 360 })}>
+                <RotateCcw />
+              </IconBtn>
+              <IconBtn title="向右旋轉" onClick={() => change({ angle: (t.angle + 90) % 360 })}>
+                <RotateCw />
+              </IconBtn>
+              <IconBtn
+                title="水平翻轉"
+                className={t.flipX ? 'active' : ''}
+                onClick={() => change({ flipX: !t.flipX })}
+              >
+                <FlipHorizontal2 />
+              </IconBtn>
+              <IconBtn
+                title="垂直翻轉"
+                className={t.flipY ? 'active' : ''}
+                onClick={() => change({ flipY: !t.flipY })}
+              >
+                <FlipVertical2 />
+              </IconBtn>
+              <IconBtn title="自動置中" onClick={() => change({ x: 0, y: 0 })}>
+                <Scan />
+              </IconBtn>
+              <IconBtn title="重設" onClick={() => change(fresh(card))}>
+                <Undo2 />
+              </IconBtn>
+            </div>
+            <label className="row">
+              <ZoomIn size={18} />
+              縮放
+              <input
+                type="range"
+                min="1"
+                max="5"
+                step=".01"
+                value={t.zoom}
+                onChange={(e) => change({ zoom: +e.target.value })}
+              />
+              <span>{Math.round(t.zoom * 100)}%</span>
+            </label>
+            <label className="row">
+              <RotateCw size={18} />
+              角度
+              <input
+                type="range"
+                min="-360"
+                max="360"
+                step=".1"
+                value={t.angle}
+                onChange={(e) => change({ angle: +e.target.value })}
+              />
+              <input
+                aria-label="旋轉角度"
+                type="number"
+                min="-360"
+                max="360"
+                step=".1"
+                value={t.angle}
+                onChange={(e) => change({ angle: +e.target.value % 360 })}
+              />
+            </label>
+          </div>
+          {card && (
+            <div className="tone-controls stack snug">
+              <div className="row between">
+                <h3>調色</h3>
+                <button
+                  className="link"
+                  disabled={!toneKeys.some((key) => tone[key] !== 0)}
+                  onClick={() => change({ tone: undefined })}
+                >
+                  <Undo2 />
+                  重設調色
+                </button>
+              </div>
+              {toneKeys.map((key) => (
+                <ToneSlider
+                  key={key}
+                  name={key}
+                  value={tone[key]}
+                  onChange={(value) => change({ tone: { ...tone, [key]: value } })}
+                />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   )

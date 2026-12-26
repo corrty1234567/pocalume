@@ -363,6 +363,142 @@ dialog.wide {
 .cropper .tools {
   gap: 7px;
 }
+.card-cropper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr);
+  gap: 26px;
+  align-items: center;
+}
+.card-cropper .crop-preview {
+  gap: 12px;
+  align-self: stretch;
+}
+.card-cropper .cropstage {
+  flex: 1;
+}
+.card-cropper .crop-geometry {
+  gap: 9px;
+}
+.card-cropper h3 {
+  font-size: 15px;
+}
+.card-cropper .tools {
+  justify-content: space-between;
+  padding: 4px 8px;
+  background: var(--shade);
+  border-radius: 12px;
+}
+.card-cropper .tools .active {
+  background: var(--soft);
+  color: var(--accent);
+}
+.crop-modes {
+  display: none;
+}
+.tone-controls {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.tone-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 12px;
+}
+.tone-row input[type='number'] {
+  min-height: 34px;
+  width: 100%;
+  padding: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.tone-row.saturation {
+  --track: #b8b8c1, #c7b4e7, #9e4be9;
+}
+.tone-row.brightness {
+  --track: #282536, #ababbb, #fff;
+}
+.tone-row.highlights {
+  --track: #8d8c9e, #d4d5dc, #fff;
+}
+.tone-row.temperature {
+  --track: #75acff, #f2f0ed, #ffb352;
+}
+.tone-row input[type='range'] {
+  appearance: none;
+  height: 32px;
+  cursor: pointer;
+  background: linear-gradient(to right, var(--track)) center / 100% 7px no-repeat;
+  border: 0;
+}
+.tone-row input[type='range']:focus-visible {
+  outline: 2px solid var(--bright);
+}
+.tone-row input::-webkit-slider-thumb {
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  box-shadow: 0 1px 5px #25154845;
+}
+.tone-row input::-moz-range-thumb {
+  background: var(--accent);
+  border: 2px solid var(--surface);
+}
+@media (max-width: 700px) {
+  .card-cropper {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .card-cropper .cropstage {
+    padding: 9px;
+  }
+  .card-cropper .cropstage canvas {
+    max-height: min(34dvh, 300px);
+    max-width: min(22dvh, 194px);
+  }
+  .card-cropper .crop-controls {
+    gap: 12px;
+  }
+  .crop-modes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--shade);
+  }
+  .crop-modes button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 7px;
+    gap: 7px;
+    border-radius: 9px;
+    font-weight: 650;
+  }
+  .crop-modes button[aria-pressed='true'] {
+    color: var(--accent);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .crop-controls[data-mode='tone'] .crop-geometry,
+  .crop-controls[data-mode='crop'] .tone-controls,
+  .crop-geometry h3 {
+    display: none;
+  }
+  .tone-controls {
+    padding: 0;
+    border: 0;
+    gap: 6px;
+  }
+  .tone-row {
+    gap: 9px;
+  }
+  .tone-row input[type='number'] {
+    font-size: 16px;
+  }
+}
 .lightbox > svg {
   position: absolute;
   bottom: 15px;

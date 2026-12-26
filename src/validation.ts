@@ -1,4 +1,5 @@
 import { kinds, reconcile, statuses, type Library } from './model'
+import { toneKeys } from './color'
 
 const validKey = (id: string) =>
   typeof id === 'string' && /^[a-zA-Z0-9-]+$/.test(id) && !Object.hasOwn(Object.prototype, id)
@@ -85,6 +86,12 @@ export function validate(data: Library) {
     if (p !== undefined && (!p || !validKey(p.key))) invalid()
     if (p?.crop) {
       const t = p.crop
+      const tone = t.tone
+      if (
+        tone !== undefined &&
+        (!tone || !toneKeys.every((key) => Number.isInteger(tone[key]) && Math.abs(tone[key]) <= 100))
+      )
+        invalid()
       if (
         ![t.zoom, t.angle, t.x, t.y, t.ratio].every(Number.isFinite) ||
         t.ratio < 0.5 ||

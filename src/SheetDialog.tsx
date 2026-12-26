@@ -341,7 +341,9 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
       : undefined
   const editing = panel === 'captions' && options.label !== 'none'
   const index = selected ?? Math.max(0, lines?.findIndex((row) => row.length > 1) ?? -1)
-  const name = ((options.showTitle && options.title.trim()) || '小卡圖鑑').replace(/[\\/:*?"<>|]/g, '_')
+  const name = ((options.showTitle && options.title.trim()) || '小卡圖鑑')
+    .replace(/\s*\n\s*/g, ' ')
+    .replace(/[\\/:*?"<>|]/g, '_')
   const suffix = (i: number) => (total > 1 ? '-' + String(i + 1).padStart(2, '0') : '')
   function changePage(next: number) {
     select(undefined)
@@ -604,14 +606,16 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
                       {beforePhotos ? '還原顯示設定' : '只留卡圖'}
                     </button>
                   </div>
-                  <input
+                  <textarea
                     aria-label="圖鑑標題"
+                    rows={2}
                     disabled={!options.showTitle}
-                    placeholder="留空可隱藏標題"
-                    maxLength={48}
+                    placeholder="輸入圖鑑標題，按 Enter 換行"
+                    maxLength={96}
                     value={options.title}
                     onChange={(e) => change({ title: e.target.value })}
                   />
+                  <small>按 Enter 換行，留空可隱藏標題。</small>
                 </div>
                 <label className="field">
                   <span className="row between">
@@ -636,7 +640,10 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
                         onClick={() => change({ theme: i })}
                       >
                         <span
-                          style={{ background: 'linear-gradient(140deg,' + t.top + ',' + t.bottom + ')' }}
+                          style={{
+                            background:
+                              'linear-gradient(140deg,' + t.top + ',' + t.mid + ',' + t.bottom + ')',
+                          }}
                         />
                         {t.name}
                         {options.theme === i && <Check size={14} />}

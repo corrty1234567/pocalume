@@ -1,3 +1,5 @@
+import type { Tone } from './color'
+
 export const kinds = {
   group: '團體',
   member: '成員',
@@ -37,6 +39,7 @@ export type Transform = {
   flipX: boolean
   flipY: boolean
   ratio: number
+  tone?: Tone
 }
 export type Photo = { key: string; crop?: Transform }
 export type Entity = {

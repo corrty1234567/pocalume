@@ -4,6 +4,7 @@ import { display, type Card, type Collection, type Index, type Library } from '.
 export const themes = [
   {
     name: '莓果愛心',
+    motif: 'heart',
     top: '#391023',
     mid: '#a71f58',
     bottom: '#ff82ad',
@@ -13,6 +14,7 @@ export const themes = [
   },
   {
     name: '紫夜星光',
+    motif: 'star',
     top: '#25164d',
     mid: '#7755cd',
     bottom: '#d5baff',
@@ -22,6 +24,7 @@ export const themes = [
   },
   {
     name: '海鹽藍',
+    motif: 'star',
     top: '#0a4061',
     mid: '#3287b1',
     bottom: '#99e9e1',
@@ -31,6 +34,7 @@ export const themes = [
   },
   {
     name: '簡約白',
+    motif: 'plain',
     top: '#ffffff',
     mid: '#ffffff',
     bottom: '#ffffff',
@@ -38,7 +42,87 @@ export const themes = [
     accent: '#626275',
     tint: '#f2f2f5',
   },
-]
+  {
+    name: '櫻花牛奶',
+    motif: 'heart',
+    top: '#efa7bc',
+    mid: '#ffdae1',
+    bottom: '#fff2ef',
+    ink: '#71384f',
+    accent: '#b64c77',
+    tint: '#fff1f4',
+  },
+  {
+    name: '蜜桃日落',
+    motif: 'heart',
+    top: '#a63c61',
+    mid: '#ff886c',
+    bottom: '#ffda96',
+    ink: '#652e39',
+    accent: '#b34832',
+    tint: '#fff1e9',
+  },
+  {
+    name: '焦糖奶茶',
+    motif: 'star',
+    top: '#674334',
+    mid: '#c49973',
+    bottom: '#ffedcf',
+    ink: '#4e3326',
+    accent: '#926038',
+    tint: '#fcf2e7',
+  },
+  {
+    name: '抹茶森林',
+    motif: 'star',
+    top: '#20493d',
+    mid: '#749959',
+    bottom: '#d5e89d',
+    ink: '#263f2b',
+    accent: '#537438',
+    tint: '#eff6e7',
+  },
+  {
+    name: '薄荷汽水',
+    motif: 'heart',
+    top: '#118586',
+    mid: '#66d9c1',
+    bottom: '#defad9',
+    ink: '#16474a',
+    accent: '#157771',
+    tint: '#e2faf4',
+  },
+  {
+    name: '極光夢境',
+    motif: 'star',
+    top: '#37236b',
+    mid: '#8384f3',
+    bottom: '#72f1dd',
+    ink: '#272556',
+    accent: '#5255b2',
+    tint: '#eeefff',
+  },
+  {
+    name: '霧藍銀灰',
+    motif: 'star',
+    top: '#46556e',
+    mid: '#9dacc5',
+    bottom: '#edf6ff',
+    ink: '#303d54',
+    accent: '#506887',
+    tint: '#edf2f9',
+  },
+  {
+    name: '曜石黑金',
+    motif: 'star',
+    top: '#15151a',
+    mid: '#39312c',
+    bottom: '#c6a264',
+    ink: '#282320',
+    accent: '#916923',
+    tint: '#f9f3e6',
+  },
+] as const
 export const nameFields = {
   group: '團體名稱',
   series: '系列名稱',
@@ -116,9 +200,11 @@ function ornament(ctx: Pen, x: number, y: number, size: number, heart: boolean, 
   ctx.restore()
 }
 
-function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptions) {
+const titleLineHeight = 64
+
+function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptions, title: string[]) {
   const t = themes[options.theme]
-  const heart = options.theme === 0
+  const heart = t.motif === 'heart'
   if (edge) {
     const gradient = ctx.createLinearGradient(0, 0, w * 0.18, h)
     gradient.addColorStop(0, t.top)
@@ -146,21 +232,24 @@ function frame(ctx: Pen, w: number, h: number, edge: number, options: SheetOptio
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, w, h)
   }
-  const title = options.showTitle ? options.title.trim() : ''
-  if (!title) return
+  if (!title.length) return
   const room = w - 2 * edge - 96
+  const available = room - (options.ornaments ? 60 : 0)
   ctx.font = '900 54px ' + font
   ctx.fillStyle = t.ink
-  const width = Math.min(room - (options.ornaments ? 60 : 0), ctx.measureText(title).width)
-  ctx.fillText(title, w / 2, edge + 80, width)
+  const width = Math.min(available, Math.max(...title.map((line) => ctx.measureText(line).width)))
+  title.forEach((line, i) => {
+    if (line) ctx.fillText(line, w / 2, edge + 80 + i * titleLineHeight, available)
+  })
   if (!options.ornaments) return
+  const centerY = edge + 80 + ((title.length - 1) * titleLineHeight) / 2
   for (const side of [-1, 1]) {
     const x = w / 2 + side * (width / 2 + 24)
-    ornament(ctx, x, edge + 80, 15, heart, t.accent)
+    ornament(ctx, x, centerY, 15, heart, t.accent)
     if (room - width > 156) {
       ctx.beginPath()
-      ctx.moveTo(x + side * 29, edge + 80)
-      ctx.lineTo(w / 2 + (side * room) / 2, edge + 80)
+      ctx.moveTo(x + side * 29, centerY)
+      ctx.lineTo(w / 2 + (side * room) / 2, centerY)
       ctx.strokeStyle = t.accent + '65'
       ctx.lineWidth = 2
       ctx.stroke()
@@ -332,11 +421,18 @@ export async function renderSheet(
   onLayout?: (lines: string[][]) => void,
 ) {
   const t = themes[options.theme]
-  const edge = options.frame && options.theme !== 3 ? 74 : 0
+  const edge = options.frame && t.motif !== 'plain' ? 74 : 0
   const margin = edge + 48
   const cols = options.columns
   const rows = Math.ceil(cards.length / cols)
-  const header = options.showTitle && options.title.trim() ? 94 : 0
+  const title =
+    options.showTitle && options.title.trim()
+      ? options.title
+          .trim()
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+      : []
+  const header = title.length ? 94 + (title.length - 1) * titleLineHeight : 0
   const originals = cards.map((c) => labelFor(idx, c, options.parts, records[c.id]))
   const overrides = cards.map((c, i) => options.captionEdits.get(captionKey(c, originals[i], options.label)))
   const labels = originals.map((text, i) => overrides[i] ?? text)
@@ -392,7 +488,7 @@ export async function renderSheet(
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.imageSmoothingQuality = 'high'
-  frame(ctx, w, h, edge, options)
+  frame(ctx, w, h, edge, options, title)
   let next = 0,
     done = 0,
     failed = 0,
@@ -425,7 +521,7 @@ export async function renderSheet(
               center,
               y + (options.placeholder ? 146 : 170),
               34,
-              options.theme === 0,
+              t.motif === 'heart',
               t.accent + '80',
             )
           pen.fillStyle = t.accent

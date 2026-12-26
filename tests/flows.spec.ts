@@ -75,6 +75,55 @@ test('PNG sheet uses visible order, theme, captions and selected cards on mobile
   await page.screenshot({ path: 'test-results/sheet-mobile.png' })
   expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
 })
+test('PNG multiline titles leave room above the cards and new themes change the sheet', async ({ page }) => {
+  await openWithState(page, fixture())
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByText('製作圖鑑').click()
+  const modal = page.getByRole('dialog')
+  const preview = modal.getByAltText('圖鑑預覽')
+  const title = modal.getByLabel('圖鑑標題')
+  await expect(preview).toBeVisible()
+  expect((await modal.locator('.sheet-options').boundingBox())!.width).toBeGreaterThan(420)
+  await expect(modal.locator('.sheet-palettes button')).toHaveCount(12)
+  const first = await preview.getAttribute('src')
+  await modal.getByRole('button', { name: '薄荷汽水' }).click()
+  await expect(preview).toBeVisible()
+  await expect(preview).not.toHaveAttribute('src', first!)
+  const height = await preview.evaluate((el: HTMLImageElement) => el.naturalHeight)
+  await page.evaluate(() => {
+    const ctx = CanvasRenderingContext2D.prototype
+    const draw = ctx.fillText
+    const labels: [string, number, number][] = []
+    Object.assign(window, { labels })
+    ctx.fillText = function (...args) {
+      labels.push([args[0], args[1], args[2]])
+      draw.apply(this, args)
+    }
+  })
+  await title.fill('我的收藏')
+  await title.press('Enter')
+  await title.pressSequentially('VOL. 02')
+  await expect(preview).toBeVisible()
+  const labels = await page.evaluate(
+    () => (window as unknown as { labels: [string, number, number][] }).labels,
+  )
+  const firstLine = labels.find(([s]) => s === '我的收藏')!
+  const secondLine = labels.find(([s]) => s === 'VOL. 02')!
+  expect(firstLine[1]).toEqual(secondLine[1])
+  expect(secondLine[2] - firstLine[2]).toBeGreaterThan(54)
+  expect(await preview.evaluate((el: HTMLImageElement) => el.naturalHeight)).toBeGreaterThan(height)
+  await page.screenshot({ path: 'test-results/sheet-themes.png' })
+  const download = page.waitForEvent('download')
+  await modal.getByRole('link', { name: '下載 PNG' }).click()
+  expect((await download).suggestedFilename()).toBe('我的收藏 VOL. 02.png')
+  await modal.getByRole('checkbox', { name: '顯示標題' }).uncheck()
+  await expect(preview).toBeVisible()
+  expect(await preview.evaluate((el: HTMLImageElement) => el.naturalHeight)).toBeLessThan(height)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await modal.getByRole('button', { name: '曜石黑金' }).click()
+  await expect(preview).toBeVisible()
+  expect(await modal.locator('.sheet-panel').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+})
 test('PNG wraps complete long card names before the next row', async ({ page }) => {
   const lib = fixture()
   const name = '特別限定版 SuperLongNameWithoutAnySpaces123456789\n最後\n一段'
@@ -942,6 +991,65 @@ test('switching between a batch and direct references preserves classification a
   await click('無批次')
   await expect(page.locator('article')).toHaveCount(0)
 })
+test('photo adjustments update the preview, retain original pixels and save the corrected thumbnail', async ({
+  page,
+}) => {
+  const { top, click } = ui(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: '新增小卡', exact: true }).click()
+  await top()
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({
+      name: 'color.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="110" height="170"><rect width="110" height="170" fill="#aa7850"/></svg>',
+      ),
+    })
+  const canvas = top().locator('canvas')
+  const pixel = () =>
+    canvas.evaluate((c: HTMLCanvasElement) =>
+      Array.from(c.getContext('2d')!.getImageData(330, 510, 1, 1).data).slice(0, 3),
+    )
+  const slider = (name: string) => top().getByRole('slider', { name, exact: true })
+  const number = (name: string) => top().getByLabel(name + '數值')
+  await expect.poll(pixel).toEqual([170, 120, 80])
+  for (const key of ['飽和度', '亮度', '亮部', '色溫']) {
+    await expect(slider(key)).toHaveAttribute('min', '-100')
+    await expect(slider(key)).toHaveAttribute('max', '100')
+    await expect(slider(key)).toHaveValue('0')
+  }
+  await number('亮部').fill('130')
+  await expect(number('亮部')).toHaveValue('100')
+  await number('亮度').fill('-110')
+  await expect(slider('亮度')).toHaveValue('-100')
+  await slider('色溫').press('End')
+  await expect(number('色溫')).toHaveValue('100')
+  await click('重設調色')
+  await expect.poll(pixel).toEqual([170, 120, 80])
+  await number('飽和度').focus()
+  await number('飽和度').pressSequentially('-100')
+  await expect(slider('飽和度')).toHaveValue('-100')
+  await expect.poll(pixel).toEqual([128, 128, 128])
+  await click('原圖')
+  await expect.poll(pixel).toEqual([170, 120, 80])
+  await click('編輯預覽 11∶17')
+  await expect.poll(pixel).toEqual([128, 128, 128])
+  await click('套用編輯')
+  const thumb = top().locator('.edit-img img')
+  await expect(thumb).toBeVisible()
+  const saved = await thumb.evaluate((img: HTMLImageElement) => {
+    const c = document.createElement('canvas').getContext('2d')!
+    c.drawImage(img, 0, 0, 1, 1)
+    return Array.from(c.getImageData(0, 0, 1, 1).data).slice(0, 3)
+  })
+  for (const channel of saved) expect(Math.abs(channel - 128)).toBeLessThan(4)
+  await click('編輯')
+  await expect(slider('飽和度')).toHaveValue('-100')
+  await click('重設調色')
+  await expect.poll(pixel).toEqual([170, 120, 80])
+})
 test('nested creation, crop, naming, custom fields, search, persistence and backup', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -953,7 +1061,12 @@ test('nested creation, crop, naming, custom fields, search, persistence and back
   await expect(top().locator('canvas')).toHaveJSProperty('width', 660)
   await click('向右旋轉')
   await click('水平翻轉')
-  await click('套用裁切')
+  await top().getByLabel('飽和度數值').fill('23')
+  await top().getByLabel('亮度數值').fill('11')
+  await top().getByLabel('亮部數值').fill('-42')
+  await top().getByLabel('色溫數值').fill('31')
+  await page.screenshot({ path: 'test-results/photo-editor.png' })
+  await click('套用編輯')
   await expect(top().locator('.edit-img img')).toBeVisible()
   await click('新增批次')
   await click('新增團體')
@@ -1016,8 +1129,14 @@ test('nested creation, crop, naming, custom fields, search, persistence and back
   await expect(top().getByLabel('自訂卡名 1')).toHaveValue('綠衣\nABC')
   await click('編輯')
   await expect(top().getByLabel('旋轉角度')).toHaveValue('90')
+  await expect(top().getByLabel('飽和度數值')).toHaveValue('23')
+  await expect(top().getByLabel('亮度數值')).toHaveValue('11')
+  await expect(top().getByLabel('亮部數值')).toHaveValue('-42')
+  await expect(top().getByLabel('色溫數值')).toHaveValue('31')
+  await click('重設調色')
+  await expect(top().getByLabel('旋轉角度')).toHaveValue('90')
   await click('重設')
-  await click('套用裁切')
+  await click('套用編輯')
   await click('儲存小卡')
   await expect(page.locator('dialog')).toHaveCount(0)
   await page.getByRole('link', { name: '資料管理' }).click()
@@ -1148,7 +1267,11 @@ test('group, batch and card pages reload, add a back and detach an unnamed batch
   await expect(page.locator('.portrait .upload')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
   await page.locator('.portrait input').setInputFiles(card2)
-  await click('套用裁切')
+  await click('調色')
+  await page.getByLabel('色溫數值').fill('-65')
+  await expect(page.getByRole('slider', { name: '色溫' })).toHaveValue('-65')
+  await page.screenshot({ path: 'test-results/photo-editor-mobile.png' })
+  await click('套用編輯')
   await expect(page.getByText('查看背面')).toBeVisible()
   await page.reload()
   await page.getByText('查看背面').click()
