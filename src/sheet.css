@@ -162,9 +162,62 @@ dialog:has(.sheet-editor) :is(.modal-head, .modal-foot) {
   gap: 12px;
 }
 .sheet-layout textarea {
+  field-sizing: content;
   resize: vertical;
   font-size: 16px;
-  min-height: 66px;
+  min-height: 44px;
+  max-height: 138px;
+}
+.sheet-heading-switches .link {
+  margin-left: auto;
+}
+.sheet-scale {
+  display: grid;
+  grid-template-columns: 48px 80px minmax(0, 1fr) 80px;
+  align-items: center;
+  gap: 12px;
+}
+.sheet-scale > span {
+  font-weight: 650;
+}
+.sheet-scale small {
+  text-align: center;
+}
+.sheet-options .sheet-scale select,
+.sheet-percent input {
+  height: 36px;
+  min-height: 36px;
+  padding: 5px 8px;
+  border-radius: 9px;
+}
+.sheet-scale input[type='range'] {
+  margin: 0;
+  cursor: pointer;
+}
+.sheet-scale input[type='range']:focus-visible {
+  outline: 2px solid var(--bright);
+}
+.sheet-percent {
+  position: relative;
+}
+.sheet-percent input {
+  padding: 5px 25px 5px 4px;
+  appearance: textfield;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-percent input::-webkit-inner-spin-button,
+.sheet-percent input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.sheet-percent span {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
 }
 .sheet-layout .row > .toggle {
   font-weight: 650;
@@ -320,6 +373,16 @@ dialog:has(.sheet-editor) :is(.modal-head, .modal-foot) {
   margin-left: auto;
 }
 @media (max-width: 760px) {
+  .sheet-scale {
+    grid-template-columns: 44px 68px minmax(0, 1fr) 68px;
+    gap: 7px;
+  }
+  .sheet-percent input {
+    font-size: 16px;
+  }
+  .sheet-heading-switches {
+    gap: 8px;
+  }
   dialog.wide:has(.sheet-editor) {
     max-width: 100%;
     width: 100%;

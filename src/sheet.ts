@@ -146,9 +146,26 @@ export type CaptionPart =
   | 'batchName'
   | 'fallback'
   | `field:${string}`
+const font = '"Nunito Variable", "Noto Sans TC Variable", sans-serif'
+export const headingFonts = {
+  圓體: font,
+  黑體: '"Noto Sans TC Variable", sans-serif',
+  明體: 'Georgia, "Noto Serif TC", "Songti TC", "PMingLiU", serif',
+}
+export type HeadingFont = keyof typeof headingFonts
+export const defaultTypography = {
+  titleFont: '圓體' as HeadingFont,
+  subtitleFont: '黑體' as HeadingFont,
+  titleScale: 100,
+  subtitleScale: 100,
+  captionScale: 100,
+}
 export type SheetOptions = {
   title: string
   showTitle: boolean
+  subtitle: string
+  showSubtitle: boolean
+  typography: typeof defaultTypography
   frame: boolean
   ornaments: boolean
   showPhoto: boolean
@@ -165,7 +182,6 @@ export type SheetOptions = {
 }
 
 type Pen = CanvasRenderingContext2D
-const font = '"Nunito Variable", "Noto Sans TC Variable", sans-serif'
 const cardWidth = 220,
   cardHeight = 340,
   cardRadius = 11,
@@ -200,11 +216,41 @@ function ornament(ctx: Pen, x: number, y: number, size: number, heart: boolean, 
   ctx.restore()
 }
 
-const titleFont = '900 54px ' + font
-const titleLineHeight = 64
-const titleOrnamentOffset = 24
-const titleOrnamentSize = 15
 const sheetPadding = 48
+
+function layoutHeadings(ctx: Pen, options: SheetOptions) {
+  const theme = themes[options.theme]
+  const styles = options.typography
+  let width = 0,
+    height = 0
+  const blocks = []
+  for (const kind of ['title', 'subtitle'] as const) {
+    const main = kind === 'title'
+    const text = options[kind].trim()
+    if (!text || !(main ? options.showTitle : options.showSubtitle)) continue
+    const lines = text.split(/\r?\n/).map((line) => line.trim())
+    const scale = (main ? styles.titleScale : styles.subtitleScale) / 100
+    const family = headingFonts[main ? styles.titleFont : styles.subtitleFont]
+    const face = (main ? '900 ' : '700 ') + (main ? 54 : 32) * scale + 'px ' + family
+    const lineHeight = (main ? 64 : 40) * scale
+    ctx.font = face
+    const lineWidth = Math.max(...lines.map((line) => ctx.measureText(line).width))
+    const decoration = main && options.ornaments ? scale : 0
+    width = Math.max(width, lineWidth + 2 * (24 + 15) * decoration)
+    if (blocks.length) height += 6
+    blocks.push({
+      lines,
+      face,
+      lineHeight,
+      lineWidth,
+      decoration,
+      top: height,
+      color: main ? theme.ink : theme.accent,
+    })
+    height += lines.length * lineHeight
+  }
+  return { blocks, width: Math.ceil(width), height: height ? height + 30 : 0 }
+}
 
 function frame(
   ctx: Pen,
@@ -212,8 +258,7 @@ function frame(
   h: number,
   edge: number,
   options: SheetOptions,
-  title: string[],
-  titleWidth: number,
+  headings: ReturnType<typeof layoutHeadings>,
 ) {
   const t = themes[options.theme]
   const heart = t.motif === 'heart'
@@ -244,25 +289,28 @@ function frame(
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, w, h)
   }
-  if (!title.length) return
   const room = w - 2 * (edge + sheetPadding)
-  ctx.font = titleFont
-  ctx.fillStyle = t.ink
-  title.forEach((line, i) => {
-    if (line) ctx.fillText(line, w / 2, edge + 80 + i * titleLineHeight)
-  })
-  if (!options.ornaments) return
-  const centerY = edge + 80 + ((title.length - 1) * titleLineHeight) / 2
-  for (const side of [-1, 1]) {
-    const x = w / 2 + side * (titleWidth / 2 + titleOrnamentOffset)
-    ornament(ctx, x, centerY, titleOrnamentSize, heart, t.accent)
-    if (room - titleWidth > 156) {
-      ctx.beginPath()
-      ctx.moveTo(x + side * 29, centerY)
-      ctx.lineTo(w / 2 + (side * room) / 2, centerY)
-      ctx.strokeStyle = t.accent + '65'
-      ctx.lineWidth = 2
-      ctx.stroke()
+  for (const block of headings.blocks) {
+    const { lines, lineHeight, lineWidth, decoration } = block
+    const top = edge + sheetPadding + block.top
+    ctx.font = block.face
+    ctx.fillStyle = block.color
+    lines.forEach((line, i) => {
+      if (line) ctx.fillText(line, w / 2, top + (i + 0.5) * lineHeight)
+    })
+    if (!decoration) continue
+    const centerY = top + (lines.length * lineHeight) / 2
+    for (const side of [-1, 1]) {
+      const x = w / 2 + side * (lineWidth / 2 + 24 * decoration)
+      ornament(ctx, x, centerY, 15 * decoration, heart, t.accent)
+      if (room - lineWidth > 156 * decoration) {
+        ctx.beginPath()
+        ctx.moveTo(x + side * 29 * decoration, centerY)
+        ctx.lineTo(w / 2 + (side * room) / 2, centerY)
+        ctx.strokeStyle = t.accent + '65'
+        ctx.lineWidth = 2
+        ctx.stroke()
+      }
     }
   }
 }
@@ -336,27 +384,37 @@ export function captionLines(text: string) {
     .filter(Boolean)
 }
 
-function layoutCaption(ctx: Pen, text: string, manual: boolean) {
+function layoutCaption(ctx: Pen, text: string, manual: boolean, scale: number) {
   const paragraphs = captionLines(text)
-  const size = paragraphs.length <= 1 ? 26 : 19
-  ctx.font = labelFont(size)
+  // Keep each caption tier proportional to the same user setting. Measure
+  // with the scaled font so automatic breaks still fit the card.
+  const base = paragraphs.length <= 1 ? 26 : 19
+  ctx.font = labelFont(base * scale)
   const width = Math.max(0, ...paragraphs.map((s) => ctx.measureText(s).width))
-  const fitted = Math.floor((size * cardWidth) / Math.max(width, 1))
+  const fitted = Math.floor((base * cardWidth) / Math.max(width, 1))
   if (manual) {
     // Honor the chosen lines exactly. fillText's maxWidth fits even a very
     // long line inside its own column without adding another break.
     const count = paragraphs.length
     const height = count > 2 ? count * 18 : count === 2 ? 40 : count * 28
-    return { lines: paragraphs, size: Math.max(17, Math.min(count > 2 ? 17 : size, fitted)), height }
+    return {
+      lines: paragraphs,
+      size: Math.max(17, Math.min(count > 2 ? 17 : base, fitted)) * scale,
+      height: height * scale,
+    }
   }
   if (paragraphs.length <= 1 && fitted >= 20)
-    return { lines: paragraphs, size: Math.min(size, fitted), height: paragraphs.length ? 28 : 0 }
-  ctx.font = labelFont(19)
+    return {
+      lines: paragraphs,
+      size: Math.min(base, fitted) * scale,
+      height: paragraphs.length ? 28 * scale : 0,
+    }
+  ctx.font = labelFont(19 * scale)
   let lines = paragraphs.flatMap((s) => wrapCaption(ctx, s))
-  if (lines.length <= 2) return { lines, size: 19, height: 40 }
-  ctx.font = labelFont(17)
+  if (lines.length <= 2) return { lines, size: 19 * scale, height: 40 * scale }
+  ctx.font = labelFont(17 * scale)
   lines = paragraphs.flatMap((s) => wrapCaption(ctx, s))
-  return { lines, size: 17, height: lines.length * 18 }
+  return { lines, size: 17 * scale, height: lines.length * 18 * scale }
 }
 
 export function captionKey(card: Card, text: string, mode: SheetOptions['label']) {
@@ -435,20 +493,19 @@ export async function renderSheet(
   const margin = edge + sheetPadding
   const cols = options.columns
   const rows = Math.ceil(cards.length / cols)
-  const title =
-    options.showTitle && options.title.trim()
-      ? options.title
-          .trim()
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-      : []
-  const header = title.length ? 94 + (title.length - 1) * titleLineHeight : 0
   const originals = cards.map((c) => labelFor(idx, c, options.parts, records[c.id]))
   const overrides = cards.map((c, i) => options.captionEdits.get(captionKey(c, originals[i], options.label)))
   const labels = originals.map((text, i) => overrides[i] ?? text)
   const members = cards.map((c) => (options.member ? idx.people(c) : ''))
   const types = cards.map((c) => (options.showType ? idx.name(idx.links(c).type) : ''))
-  const sample = [header ? options.title : '', ...labels, ...members, ...types, '尚無圖片'].join('')
+  const sample = [
+    options.showTitle ? options.title : '',
+    options.showSubtitle ? options.subtitle : '',
+    ...labels,
+    ...members,
+    ...types,
+    '尚無圖片',
+  ].join('')
   await Promise.all(
     ['Nunito Variable', 'Noto Sans TC Variable'].map((name) =>
       document.fonts.load('800 29px "' + name + '"', sample).catch(() => []),
@@ -458,9 +515,13 @@ export async function renderSheet(
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw Error('無法建立圖鑑，請縮小匯出範圍。')
-  const captions = labels.map((label, i) => layoutCaption(ctx, label, overrides[i] !== undefined))
+  const headings = layoutHeadings(ctx, options)
+  const captionScale = options.typography.captionScale / 100
+  const captions = labels.map((label, i) =>
+    layoutCaption(ctx, label, overrides[i] !== undefined, captionScale),
+  )
   onLayout?.(captions.map((caption) => caption.lines))
-  const standardHeight = Math.min(40, Math.max(...captions.map((c) => c.height)))
+  const standardHeight = Math.min(40 * captionScale, Math.max(...captions.map((c) => c.height)))
   const memberHeight = options.member ? 23 : 0
   const photoHeight = options.showPhoto ? cardHeight : 0
   const tagHeight = options.showType ? 22 : 0
@@ -472,7 +533,7 @@ export async function renderSheet(
   const rowTop: number[] = []
   const rowHeights: number[] = []
   const contentHeight = photoHeight + tagGap + tagHeight + textGap + memberHeight
-  let nextY = margin + header
+  let nextY = margin + headings.height
   for (let row = 0; row < rows; row++) {
     rowTop.push(nextY)
     const height = Math.max(
@@ -482,12 +543,8 @@ export async function renderSheet(
     rowHeights.push(height)
     nextY += contentHeight + height + rowGap
   }
-  // Size the paper to the widest line at its natural font width, including both ornaments.
-  ctx.font = titleFont
-  const titleWidth = Math.max(0, ...title.map((line) => ctx.measureText(line).width))
-  const decorations = options.ornaments && title.length ? 2 * (titleOrnamentOffset + titleOrnamentSize) : 0
   const gridWidth = cols * (cardWidth + gap) - gap
-  const w = 2 * margin + Math.max(gridWidth, Math.ceil(titleWidth) + decorations)
+  const w = 2 * margin + Math.max(gridWidth, headings.width)
   const h = nextY + margin - rowGap
   // Use the same positions for drawing and selecting cards in the preview.
   const positions = cards.map((_, i) => {
@@ -504,7 +561,7 @@ export async function renderSheet(
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.imageSmoothingQuality = 'high'
-  frame(ctx, w, h, edge, options, title, titleWidth)
+  frame(ctx, w, h, edge, options, headings)
   let next = 0,
     done = 0,
     failed = 0,

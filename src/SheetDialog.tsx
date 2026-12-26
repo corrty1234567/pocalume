@@ -18,13 +18,16 @@ import { IconBtn, Modal, Picture, Toggle, useApp } from './ui'
 import {
   captionKey,
   captionLines,
+  defaultTypography,
   extraFields,
+  headingFonts,
   labelFor,
   nameFields,
   renderSheet,
   rowsPerPage,
   themes,
   type CaptionPart,
+  type HeadingFont,
   type SheetOptions,
 } from './sheet'
 import './sheet.css'
@@ -41,6 +44,162 @@ const formats: Record<SheetOptions['label'], string> = {
 }
 
 const batchParts = ['channel', 'batchName'] as const
+
+function FontScale({
+  label,
+  value,
+  onChange,
+  face,
+  onFace,
+}: {
+  label: string
+  value: number
+  onChange: (value: number) => void
+  face?: HeadingFont
+  onFace?: (face: HeadingFont) => void
+}) {
+  const [draft, setDraft] = useState<string>()
+  const min = 50,
+    max = 200
+  return (
+    <div className="sheet-scale">
+      <span>{label}</span>
+      {onFace ? (
+        <select
+          aria-label={label + '字型'}
+          value={face}
+          onChange={(e) => onFace(e.target.value as HeadingFont)}
+        >
+          {Object.keys(headingFonts).map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+      ) : (
+        <small>全部小卡</small>
+      )}
+      <input
+        type="range"
+        min={min}
+        max={max}
+        value={value}
+        aria-label={label + '字級'}
+        aria-valuetext={value + '%'}
+        onChange={(e) => onChange(e.target.valueAsNumber)}
+      />
+      <div className="sheet-percent">
+        <input
+          type="number"
+          min={min}
+          max={max}
+          value={draft ?? value}
+          aria-label={label + '字級百分比'}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            const n = e.target.valueAsNumber
+            if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.round(n))))
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+          onBlur={() => setDraft(undefined)}
+        />
+        <span>%</span>
+      </div>
+    </div>
+  )
+}
+
+function TextOptions({
+  options,
+  change,
+  photosOnly,
+  togglePhotosOnly,
+}: {
+  options: SheetOptions
+  change: (patch: Partial<SheetOptions>) => void
+  photosOnly: boolean
+  togglePhotosOnly: () => void
+}) {
+  const { typography, showTitle, showSubtitle } = options
+  const update = (patch: Partial<typeof typography>) => change({ typography: { ...typography, ...patch } })
+  const captions = options.label !== 'none'
+  return (
+    <>
+      <div className="stack snug">
+        <div className="row wrap sheet-heading-switches">
+          <Toggle value={showTitle} onChange={(showTitle) => change({ showTitle })}>
+            顯示標題
+          </Toggle>
+          <Toggle value={showSubtitle} onChange={(showSubtitle) => change({ showSubtitle })}>
+            顯示次標題
+          </Toggle>
+          <button className="link" onClick={togglePhotosOnly}>
+            {photosOnly ? '還原顯示設定' : '只留卡圖'}
+          </button>
+        </div>
+        {showTitle && (
+          <textarea
+            aria-label="圖鑑標題"
+            rows={1}
+            placeholder="輸入圖鑑標題"
+            maxLength={96}
+            value={options.title}
+            onChange={(e) => change({ title: e.target.value })}
+          />
+        )}
+        {showSubtitle && (
+          <textarea
+            aria-label="圖鑑次標題"
+            rows={1}
+            placeholder="輸入次標題"
+            maxLength={96}
+            value={options.subtitle}
+            onChange={(e) => change({ subtitle: e.target.value })}
+          />
+        )}
+        {(showTitle || showSubtitle) && <small>按 Enter 換行。標題或次標題較長時，圖鑑會自動加寬。</small>}
+      </div>
+      {(showTitle || showSubtitle || captions) && (
+        <div className="stack snug sheet-section">
+          <div className="row between">
+            <h3>文字樣式</h3>
+            <button className="link" onClick={() => change({ typography: defaultTypography })}>
+              <RotateCcw />
+              重設樣式
+            </button>
+          </div>
+          {showTitle && (
+            <FontScale
+              label="標題"
+              value={typography.titleScale}
+              onChange={(titleScale) => update({ titleScale })}
+              face={typography.titleFont}
+              onFace={(titleFont) => update({ titleFont })}
+            />
+          )}
+          {showSubtitle && (
+            <FontScale
+              label="次標題"
+              value={typography.subtitleScale}
+              onChange={(subtitleScale) => update({ subtitleScale })}
+              face={typography.subtitleFont}
+              onFace={(subtitleFont) => update({ subtitleFont })}
+            />
+          )}
+          {captions && (
+            <FontScale
+              label="卡名"
+              value={typography.captionScale}
+              onChange={(captionScale) => update({ captionScale })}
+            />
+          )}
+          {captions && <small>卡名字級套用至所有小卡，換行時會按比例縮小。</small>}
+        </div>
+      )}
+    </>
+  )
+}
 
 function ContentOptions({
   cards,
@@ -305,6 +464,9 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
     return {
       title: series ? idx.name(first.series) : group ? idx.name(first.group) : '我的小卡圖鑑',
       showTitle: true,
+      subtitle: '',
+      showSubtitle: false,
+      typography: defaultTypography,
       frame: true,
       ornaments: true,
       placeholder: true,
@@ -365,6 +527,7 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
     change({
       showPhoto: true,
       showTitle: false,
+      showSubtitle: false,
       showType: false,
       member: false,
       label: 'none',
@@ -597,32 +760,19 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
             {panel === 'content' && <ContentOptions cards={cards} options={options} change={change} />}
             {panel === 'layout' && (
               <div className="stack sheet-layout">
-                <div className="stack snug">
-                  <div className="row between">
-                    <Toggle value={options.showTitle} onChange={(showTitle) => change({ showTitle })}>
-                      顯示標題
-                    </Toggle>
-                    <button className="link" onClick={togglePhotosOnly}>
-                      {beforePhotos ? '還原顯示設定' : '只留卡圖'}
-                    </button>
-                  </div>
-                  <textarea
-                    aria-label="圖鑑標題"
-                    rows={2}
-                    disabled={!options.showTitle}
-                    placeholder="輸入圖鑑標題，按 Enter 換行"
-                    maxLength={96}
-                    value={options.title}
-                    onChange={(e) => change({ title: e.target.value })}
-                  />
-                  <small>長標題會自動加寬圖鑑。按 Enter 換行，留空可隱藏標題。</small>
-                </div>
+                <TextOptions
+                  options={options}
+                  change={change}
+                  photosOnly={!!beforePhotos}
+                  togglePhotosOnly={togglePhotosOnly}
+                />
                 <label className="field">
                   <span className="row between">
                     每排張數<b>{options.columns} 張</b>
                   </span>
                   <input
                     type="range"
+                    aria-label="每排張數"
                     min="1"
                     max={Math.min(cards.length, 12)}
                     value={options.columns}

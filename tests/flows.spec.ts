@@ -137,8 +137,8 @@ test('PNG widens the paper for the longest title line and keeps every row center
     await expect(preview).toBeVisible()
     return preview.evaluate((img: HTMLImageElement) => img.naturalWidth)
   }
-  await modal.getByRole('slider').press('ArrowRight')
-  await expect(modal.getByRole('slider')).toHaveValue('3')
+  await modal.getByRole('slider', { name: '每排張數' }).press('ArrowRight')
+  await expect(modal.getByRole('slider', { name: '每排張數' })).toHaveValue('3')
   const original = await width()
   const long = "MINIVE & IVE'S 2027 SGaaaaeeeeee"
   await page.evaluate((long) => {
@@ -174,6 +174,89 @@ test('PNG widens the paper for the longest title line and keeps every row center
   expect(await width()).toBeLessThan(expanded)
   await title.fill('我的收藏')
   expect(await width()).toBe(original)
+})
+test('PNG title, subtitle and all captions scale independently including wrapped names', async ({ page }) => {
+  const lib = fixture()
+  lib.cards.forEach((card, i) => {
+    card.created = 10 - i
+    card.main = ['春季特別限定版粉色花園小卡', '短卡名', '特典', '原卡名'][i]
+  })
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByText('製作圖鑑').click()
+  const modal = page.getByRole('dialog')
+  const preview = modal.getByAltText('圖鑑預覽')
+  const size = (label: string) => modal.getByRole('spinbutton', { name: label + '字級百分比', exact: true })
+  const toggle = (label: string) => modal.getByRole('checkbox', { name: label, exact: true })
+  await modal.getByRole('button', { name: '顯示內容' }).click()
+  await modal.getByLabel('卡片標籤').selectOption('main')
+  await modal.getByRole('button', { name: '編輯卡名' }).click()
+  await modal.getByLabel('選擇要編輯的小卡').selectOption('3')
+  await modal.getByLabel('輸出卡名').fill('手動\n換行')
+  await modal.getByRole('button', { name: '版面設計' }).click()
+  await modal.getByLabel('圖鑑標題').fill('My Collection')
+  await expect(toggle('顯示次標題')).not.toBeChecked()
+  await toggle('顯示次標題').check()
+  await modal.getByLabel('圖鑑次標題').fill('SUMMER\n夏季限定')
+  await modal.getByLabel('次標題字型', { exact: true }).selectOption('明體')
+  await expect(preview).toBeVisible()
+  await page.evaluate(() => {
+    const ctx = CanvasRenderingContext2D.prototype
+    const draw = ctx.fillText
+    const fonts: Record<string, string> = {}
+    Object.assign(window, { fonts })
+    ctx.fillText = function (...args) {
+      fonts[args[0]] = this.font
+      draw.apply(this, args)
+    }
+  })
+  async function readFonts() {
+    await expect(preview).toBeVisible()
+    return page.evaluate(() => {
+      const { fonts } = window as unknown as { fonts: Record<string, string> }
+      const copy = { ...fonts }
+      for (const text in fonts) delete fonts[text]
+      return copy
+    })
+  }
+  const px = (font: string) => Number(font.match(/([\d.]+)px/)![1])
+  await size('標題').fill('125')
+  const base = await readFonts()
+  expect(px(base['My Collection'])).toBeCloseTo(67.5)
+  expect(px(base.SUMMER)).toBe(32)
+  expect(base.SUMMER).toContain('Georgia')
+  expect(base['My Collection']).toContain('Nunito')
+  expect(px(base['短卡名'])).toBe(26)
+  const wrapped = Object.keys(base).find((s) => s.startsWith('春季'))!
+  expect(px(base[wrapped])).toBe(19)
+  await size('次標題').fill('75')
+  await size('卡名').fill('125')
+  const changed = await readFonts()
+  expect(changed['My Collection']).toBe(base['My Collection'])
+  expect(px(changed.SUMMER)).toBe(24)
+  expect(changed['夏季限定']).toBe(changed.SUMMER)
+  for (const name of ['短卡名', '特典', wrapped, '手動', '換行']) {
+    expect(px(changed[name])).toBeCloseTo(px(base[name]) * 1.25)
+  }
+  expect(changed['測試卡類']).toBe(base['測試卡類'])
+  await page.screenshot({ path: 'test-results/sheet-fonts.png' })
+  await toggle('顯示標題').uncheck()
+  const subtitleOnly = await readFonts()
+  expect(subtitleOnly['My Collection']).toBeUndefined()
+  expect(subtitleOnly.SUMMER).toBe(changed.SUMMER)
+  await toggle('顯示標題').check()
+  await page.setViewportSize({ width: 375, height: 812 })
+  await modal.getByRole('button', { name: '只留卡圖' }).click()
+  await expect(preview).toBeVisible()
+  await expect(toggle('顯示次標題')).not.toBeChecked()
+  await modal.getByRole('button', { name: '還原顯示設定' }).click()
+  await expect(size('次標題')).toHaveValue('75')
+  await expect(preview).toBeVisible()
+  await page.screenshot({ path: 'test-results/sheet-fonts-mobile.png' })
+  expect(await modal.locator('.sheet-panel').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await modal.getByRole('button', { name: '重設樣式' }).click()
+  for (const name of ['標題', '次標題', '卡名']) await expect(size(name)).toHaveValue('100')
+  await expect(modal.getByLabel('圖鑑次標題')).toHaveValue('SUMMER\n夏季限定')
 })
 test('PNG wraps complete long card names before the next row', async ({ page }) => {
   const lib = fixture()
@@ -408,8 +491,8 @@ test('PNG toggles individual fields and centers one or two remaining cards', asy
   const modal = page.getByRole('dialog')
   const image = modal.getByAltText('圖鑑預覽')
   const check = (name: string) => modal.getByRole('checkbox', { name, exact: true })
-  await modal.getByRole('slider').press('ArrowRight')
-  await expect(modal.getByRole('slider')).toHaveValue('3')
+  await modal.getByRole('slider', { name: '每排張數' }).press('ArrowRight')
+  await expect(modal.getByRole('slider', { name: '每排張數' })).toHaveValue('3')
   await expect(image).toBeVisible()
   await page.evaluate(() => {
     const ctx = CanvasRenderingContext2D.prototype
@@ -466,7 +549,7 @@ test('PNG toggles individual fields and centers one or two remaining cards', asy
   await check('版本').uncheck()
   expect((await drawn()).labels).toContain('花園')
   await modal.getByRole('button', { name: '版面設計' }).click()
-  await modal.getByRole('slider').press('ArrowRight')
+  await modal.getByRole('slider', { name: '每排張數' }).press('ArrowRight')
   await drawn()
   await modal.getByRole('button', { name: '只留卡圖' }).click()
   const photos = await drawn()
@@ -497,7 +580,7 @@ test('90-card PNG fits ten columns and nine rows on one sheet', async ({ page })
   await page.getByRole('link', { name: '小卡圖鑑' }).click()
   await page.getByText('製作圖鑑').click()
   const modal = page.getByRole('dialog')
-  await expect(modal.getByRole('slider')).toHaveValue('10')
+  await expect(modal.getByRole('slider', { name: '每排張數' })).toHaveValue('10')
   await modal.getByLabel('圖鑑標題').fill('')
   await expect(modal.getByRole('link', { name: '下載 PNG' })).toBeVisible({ timeout: 20000 })
   const preview = modal.getByAltText('圖鑑預覽')
@@ -524,7 +607,10 @@ test('PNG sheet paginates a large gallery and exports all pages', async ({ page 
   await page.getByRole('link', { name: '小卡圖鑑' }).click()
   await page.getByText('製作圖鑑').click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('slider').press('Home')
+  await dialog.getByRole('slider', { name: '每排張數' }).press('Home')
+  await dialog.getByRole('checkbox', { name: '顯示次標題' }).check()
+  await dialog.getByLabel('圖鑑次標題').fill('跨頁次標題')
+  await dialog.getByRole('slider', { name: '次標題字級' }).press('End')
   await expect(dialog.getByText('1 / 2')).toBeVisible()
   await dialog.getByRole('button', { name: '編輯卡名' }).click()
   await dialog.getByLabel('輸出卡名').fill('自訂標題\n特別版')
@@ -554,6 +640,7 @@ test('PNG sheet paginates a large gallery and exports all pages', async ({ page 
   expect(bytes.includes(Buffer.from('-02.png'))).toBeTruthy()
   const lines = await page.evaluate(() => (window as unknown as { lines: string[] }).lines)
   expect(lines.filter((s) => s === '自訂標題')).toHaveLength(1)
+  expect(lines).toContain('跨頁次標題')
   expect(lines).toContain('特別版')
   expect(lines.filter((s) => s === 'sa 2.0')).toHaveLength(15)
 })
