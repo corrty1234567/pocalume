@@ -854,6 +854,92 @@ test('series navigation is a deep link from every overview and survives reload a
   await page.getByRole('link', { name: '返回系列圖鑑' }).click()
   await expect(page).toHaveURL('/series')
 })
+test('large related batch lists stay one row, search all matches and keep series cards intact', async ({
+  page,
+}) => {
+  const lib = fixture()
+  const original = lib.entities.find((e) => e.kind === 'batch')!
+  const store = lib.entities.find((e) => e.name === 'Store B')!
+  store.aliases = ['線上通路']
+  const extra = { ...emptyEntity('type'), name: '特典卡' }
+  lib.entities.push(extra)
+  for (let i = 1; i <= 120; i++) {
+    lib.entities.push({
+      ...original,
+      id: 'batch-' + i,
+      name: i === 1 ? '' : i + '.0',
+      channel: i === 1 ? '' : i % 2 ? original.channel : store.id,
+      type: i % 3 ? original.type : extra.id,
+      image: { key: i % 2 ? 'front' : 'back' },
+    })
+  }
+  await openWithState(page, lib)
+  await page.goto('/series/group_a/series_a')
+  const section = page.getByRole('region', { name: '相關批次' })
+  const track = section.locator('.batch-track')
+  const links = section.getByRole('link')
+  const button = (name: string) => section.getByRole('button', { name, exact: true })
+  const search = section.getByRole('searchbox')
+  const cards = page.locator('.caption small')
+  await expect(links).toHaveCount(121)
+  await expect(cards).toHaveText(['A1', 'A2'])
+  await expect(section.locator('a[href="/batches/' + original.id + '"]')).toContainText('1 / 2')
+  await expect(track.locator('img').first()).toBeVisible()
+  expect(await track.locator('img').count()).toBeLessThan(30)
+  expect(await track.evaluate((el) => el.scrollWidth)).toBeGreaterThan(10000)
+  expect(await track.evaluate((el) => el.clientHeight)).toBeLessThan(260)
+  await page.screenshot({ path: 'test-results/series-batches.png' })
+  await expect(button('上一排批次')).toBeDisabled()
+  await button('下一排批次').click()
+  await expect.poll(() => track.evaluate((el) => el.scrollLeft)).toBeGreaterThan(400)
+  await expect(button('上一排批次')).toBeEnabled()
+  await track.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth
+  })
+  await expect(button('下一排批次')).toBeDisabled()
+  await button('展開全部').click()
+  await expect(links.last()).toBeVisible()
+  expect(await track.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  expect(await track.evaluate((el) => el.clientHeight)).toBeGreaterThan(1000)
+  await links.nth(70).scrollIntoViewIfNeeded()
+  await expect(button('收合批次')).toBeInViewport()
+  await expect(search).toBeInViewport()
+  await page.screenshot({ path: 'test-results/series-batches-expanded.png' })
+  await button('收合批次').click()
+  await expect(button('上一排批次')).toBeDisabled()
+  await expect(links.first()).toBeInViewport()
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(links.first()).toBeInViewport()
+  await expect(links.nth(3)).not.toBeInViewport()
+  await page.screenshot({ path: 'test-results/series-batches-mobile.png', animations: 'disabled' })
+  await button('篩選通路').click()
+  await ui(page).click('Store B')
+  await button('篩選卡類').click()
+  await ui(page).click('特典卡')
+  await expect(links).toHaveCount(20)
+  await expect(button('新增批次')).toBeInViewport()
+  expect(await section.locator('.batch-toolbar').evaluate((el) => el.clientHeight)).toBeLessThan(100)
+  await page.screenshot({ path: 'test-results/series-batches-filtered.png' })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+  await search.fill('沒有這個批次')
+  await expect(section.getByText('找不到符合的批次')).toBeVisible()
+  await expect(cards).toHaveText(['A1', 'A2'])
+  await button('清除批次篩選').click()
+  await expect(links).toHaveCount(121)
+  await button('篩選通路').click()
+  await ui(page).click('無通路')
+  await expect(links).toHaveCount(1)
+  await expect(links.first().locator('h3')).toHaveText('測試卡類')
+  await button('清除批次篩選').click()
+  await search.fill('線上通路 120.0')
+  await expect(links).toHaveCount(1)
+  await expect(links.first().locator('h3')).toHaveText('sb 120.0')
+  await expect(cards).toHaveText(['A1', 'A2'])
+  await links.first().click()
+  await expect(page).toHaveURL('/batches/batch-120')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Series A sb 120.0 特典卡')
+})
 test('reverse the entire result, drag, tap, jump and persist the custom order', async ({ page }) => {
   const lib = fixture()
   lib.cards.forEach((c, i) => {

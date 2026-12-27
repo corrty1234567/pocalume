@@ -50,6 +50,7 @@ import {
 import { DeleteEntity, EntityForm } from './entities'
 import { CardForm } from './forms'
 import { CardGrid, CardTile } from './gallery'
+import { SeriesBatches } from './SeriesBatches'
 import { Backup } from './settings'
 
 function Progress({ items }: { items: Card[] }) {
@@ -282,13 +283,11 @@ export function SeriesPage({ series }: { series?: Entity }) {
         {back}
       </Empty>
     )
-  const batches = idx.menu('batch').filter((b) => b.series === series.id)
   const matching = data.cards.filter((c) => idx.links(c).series === series.id)
   const saved = savedOrder(data, matching)
   const cards = saved ?? matching.sort(byOrder)
   const previous = saved ? undefined : previousSeriesOrder(data, cards)
   const grouped = seriesMap(cards, (c) => c.batch)
-  const addBatch = () => show(<EntityForm kind="batch" group={series.group} series={series.id} />)
   return (
     <div className="stack page series-detail">
       <div className="section">
@@ -313,30 +312,7 @@ export function SeriesPage({ series }: { series?: Entity }) {
           <Progress items={cards} />
         </div>
       </section>
-      <section>
-        <Section icon={<Layers3 />} title={'批次（' + batches.length + '）'}>
-          <button className="btn soft" onClick={addBatch}>
-            <Plus />
-            新增批次
-          </button>
-        </Section>
-        {batches.length > 0 && (
-          <div className="series-grid">
-            {batches.map((b) => {
-              const items = grouped.get(b.id) || []
-              return (
-                <EntityLink key={b.id} entity={b} className="series-tile batch-tile">
-                  <Picture defer photo={b.image || items[0]?.front} />
-                  <div className="grow">
-                    <h3>{idx.batchName(b)}</h3>
-                    <Progress items={items} />
-                  </div>
-                </EntityLink>
-              )
-            })}
-          </div>
-        )}
-      </section>
+      <SeriesBatches key={series.id} series={series} grouped={grouped} />
       <section>
         <Section icon={<Album />} title={'系列小卡（' + cards.length + '）'}>
           {cards.length > 0 && (

@@ -1037,12 +1037,6 @@ section > .section {
 .series-detail > .section {
   margin-bottom: -8px;
 }
-.series-detail .batch-tile h3 {
-  white-space: normal;
-}
-.series-detail .batch-tile > :is(img, .no-img) {
-  width: 64px;
-}
 @media (max-width: 880px) {
   .series-overview {
     grid-template-columns: 96px 1fr;
