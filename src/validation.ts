@@ -1,5 +1,6 @@
 import { kinds, reconcile, statuses, type Library } from './model'
 import { toneKeys } from './color'
+import { validSheetPreset } from './sheetPresets'
 
 const validKey = (id: string) =>
   typeof id === 'string' && /^[a-zA-Z0-9-]+$/.test(id) && !Object.hasOwn(Object.prototype, id)
@@ -49,6 +50,14 @@ export function validate(data: Library) {
     )
       invalid()
     ids.add(c.id)
+  }
+  if (data.sheetPresets !== undefined) {
+    const presets = data.sheetPresets
+    if (!presets || typeof presets !== 'object' || Array.isArray(presets)) invalid()
+    const series = new Set(entities.filter((e) => e.kind === 'series').map((e) => e.id))
+    for (const [id, preset] of Object.entries(presets)) {
+      if (!series.has(id) || !validSheetPreset(preset)) invalid()
+    }
   }
   if (data.cardOrders !== undefined || data.extendedOrders !== undefined) {
     const cardIds = new Set(cards.map((c) => c.id))

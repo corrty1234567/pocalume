@@ -211,7 +211,9 @@ export function Modal({
   const { close, busy: writing } = useApp()
   const ref = useRef<HTMLDialogElement>(null)
   const dismiss = () => {
-    if (!busy && !writing) onDismiss ? onDismiss() : close()
+    if (busy) return
+    if (onDismiss) onDismiss()
+    else if (!writing) close()
   }
   useEffect(() => {
     const d = ref.current!

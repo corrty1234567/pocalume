@@ -1,4 +1,5 @@
 import type { Tone } from './color'
+import type { SheetPreset } from './sheetPresets'
 
 export const kinds = {
   group: '團體',
@@ -89,6 +90,7 @@ export type Settings = {
   pins: string[]
 }
 export type Library = {
+  sheetPresets?: Record<string, SheetPreset>
   cardOrders?: string[][]
   // Exact orders carried forward when cards were added. Keep only live versions.
   extendedOrders?: string[][]
@@ -537,5 +539,10 @@ export function replaceEntity(lib: Library, e: Entity, to: string): Library {
     members: [...new Set(c.members.map(ref))],
   }))
   const pins = [...new Set(lib.settings.pins.map(ref).filter(Boolean))]
-  return reconcile({ ...lib, entities, cards, settings: { ...lib.settings, pins } })
+  const next = { ...lib, entities, cards, settings: { ...lib.settings, pins } }
+  if (e.kind === 'series' && lib.sheetPresets?.[e.id]) {
+    next.sheetPresets = { ...lib.sheetPresets }
+    delete next.sheetPresets[e.id]
+  }
+  return reconcile(next)
 }

@@ -431,9 +431,11 @@ function layoutCaption(ctx: Pen, text: string, manual: boolean, scale: number) {
   return { lines, size: 17 * scale, height: lines.length * 18 * scale }
 }
 
-export function captionKey(card: Card, text: string, mode: SheetOptions['label']) {
-  // Keep edits tied to the original label so hiding a field also hides its edited text.
-  return JSON.stringify([card.id, mode, text])
+export function captionKey(card: Card, options: Pick<SheetOptions, 'label' | 'parts'>) {
+  // Card IDs survive reordering. Keep custom field combinations separate without
+  // copying the original label (which may contain personal notes) into a key.
+  const fields = options.label === 'custom' ? [...options.parts].sort().join(',') : ''
+  return card.id + ':' + options.label + ':' + fields
 }
 
 export function labelFor(idx: Index, c: Card, parts: ReadonlySet<CaptionPart>, record?: Collection) {
@@ -508,7 +510,7 @@ export async function renderSheet(
   const cols = options.columns
   const rows = Math.ceil(cards.length / cols)
   const originals = cards.map((c) => labelFor(idx, c, options.parts, records[c.id]))
-  const overrides = cards.map((c, i) => options.captionEdits.get(captionKey(c, originals[i], options.label)))
+  const overrides = cards.map((c) => options.captionEdits.get(captionKey(c, options)))
   const labels = originals.map((text, i) => overrides[i] ?? text)
   const members = cards.map((c) => (options.member ? idx.people(c) : ''))
   const types = cards.map((c) => (options.showType ? idx.name(idx.links(c).type) : ''))

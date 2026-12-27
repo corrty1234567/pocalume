@@ -44,6 +44,7 @@ import {
 } from './model'
 import { ImageField } from './images'
 import { SheetDialog } from './SheetDialog'
+import { removeSheetCaptions } from './sheetPresets'
 import { DetailLink, Confirm, Empty, IconBtn, Modal, Pick, Picture, SeriesLink, pages, useApp } from './ui'
 import { BulkForm, CardForm, FilterFields, RecordForm } from './forms'
 
@@ -78,6 +79,7 @@ function useDelete() {
                 ...data,
                 records,
                 cards: data.cards.filter((c) => !keys.has(c.id)),
+                sheetPresets: removeSheetCaptions(data.sheetPresets, keys),
                 cardOrders: data.cardOrders?.filter(unaffected),
                 extendedOrders: data.extendedOrders?.filter(unaffected),
               },

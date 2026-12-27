@@ -15,8 +15,10 @@ export function appendDraft(current: Library, draft: Library) {
   const orders = [...(draft.cardOrders ?? []), ...(draft.extendedOrders ?? [])].filter((ids) =>
     ids.some((id) => added.has(id)),
   )
+  const presets = Object.entries(draft.sheetPresets ?? {}).filter(([id]) => !known.has(id))
   const library = validate({
     ...current,
+    ...(presets.length && { sheetPresets: { ...current.sheetPresets, ...Object.fromEntries(presets) } }),
     cards: [...current.cards, ...cards],
     entities: [...current.entities, ...entities],
     records,

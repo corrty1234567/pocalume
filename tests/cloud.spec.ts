@@ -37,7 +37,7 @@ function mockCloud() {
     aud: 'authenticated',
   }
   const state = {
-    record: null as null | { revision: number; library: Library },
+    record: null as null | { revision: number; library: Library; objects: Record<string, string> },
     files: new Map<string, Blob>(),
     failUpload: false,
     gets: [] as string[],
@@ -238,6 +238,14 @@ test('a copied card follows the saved series order on a second device', async ({
     await expect(page.locator('article')).toHaveCount(4)
     const series = '/series/group_a/series_a'
     await page.goto(series)
+    await page.getByRole('button', { name: '製作圖鑑', exact: true }).click()
+    const sheet = page.getByRole('dialog', { name: '製作圖鑑' })
+    await sheet.getByLabel('圖鑑標題', { exact: true }).fill('系列甲')
+    await sheet.getByRole('button', { name: '編輯卡名', exact: true }).click()
+    await sheet.getByLabel('選擇要編輯的小卡').selectOption('1')
+    await sheet.getByLabel('輸出卡名').fill('A2\n自訂')
+    await sheet.getByRole('button', { name: '關閉', exact: true }).click()
+    await expect(sheet).toHaveCount(0)
     await page.getByText('一鍵翻轉').click()
     await page.getByText('儲存順序').click()
     await expect(page.getByText('儲存順序')).toHaveCount(0)
@@ -251,8 +259,73 @@ test('a copied card follows the saved series order on a second device', async ({
     await phone.getByRole('button', { name: '使用 Google 登入' }).click()
     await expect(phone.locator('.caption small')).toHaveText(['A2', 'A1', 'A2'])
     await expect(phone.locator('.caption strong').last()).toContainText('新版')
+    await phone.getByRole('button', { name: '製作圖鑑', exact: true }).click()
+    const restored = phone.getByRole('dialog', { name: '製作圖鑑' })
+    await expect(restored.getByLabel('圖鑑標題', { exact: true })).toHaveValue('系列甲')
+    await restored.getByRole('button', { name: '編輯卡名', exact: true }).click()
+    await restored.getByLabel('選擇要編輯的小卡').selectOption('0')
+    await expect(restored.getByLabel('輸出卡名')).toHaveValue('A2\n自訂')
+    await restored.getByLabel('選擇要編輯的小卡').selectOption('2')
+    await expect(restored.getByLabel('輸出卡名')).toHaveValue('sa 2.0')
+    await expect(restored.getByText('已沿用上次的系列設定')).toBeVisible()
+    await expect(restored.getByRole('link', { name: '下載 PNG' })).toBeVisible()
+    await phone.screenshot({ path: 'test-results/sheet-series-mobile.png' })
   } finally {
     await phone.close()
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
+test('PNG series settings keep unsaved changes on failure and queue edits during a retry', async ({
+  page,
+}) => {
+  const { server, state } = mockCloud()
+  const library = fixture()
+  for (const card of library.cards) {
+    delete card.front
+    delete card.back
+    card.needsFront = true
+  }
+  state.record = { revision: 1, library, objects: {} }
+  server.listen(4183, '127.0.0.1')
+  await once(server, 'listening')
+  let resume!: () => void
+  const retry = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  try {
+    await page.route(googleScript, (route) => route.abort())
+    let writes = 0
+    await page.route('**/rest/v1/pocalume_libraries*', async (route) => {
+      if (route.request().method() === 'PATCH') {
+        writes++
+        if (writes === 1) return route.fulfill({ status: 403, json: { message: 'write failed' } })
+        if (writes === 2) await retry
+      }
+      await route.continue()
+    })
+    await page.goto('/series/group_a/series_a')
+    await page.getByRole('button', { name: '使用 Google 登入' }).click()
+    await page.getByRole('button', { name: '製作圖鑑', exact: true }).click()
+    const sheet = page.getByRole('dialog', { name: '製作圖鑑' })
+    const title = sheet.getByLabel('圖鑑標題', { exact: true })
+    const close = sheet.getByRole('button', { name: '關閉', exact: true })
+    await title.fill('保留輸入')
+    await close.click()
+    await expect(sheet.getByText('系列設定未儲存')).toBeVisible()
+    await expect(title).toHaveValue('保留輸入')
+    await sheet.getByRole('button', { name: '重試儲存' }).click()
+    await expect.poll(() => writes).toBe(2)
+    await title.fill('最新修改')
+    await close.click()
+    resume()
+    await expect(sheet).toHaveCount(0)
+    expect(writes).toBe(3)
+    expect(state.record.revision).toBe(3)
+    expect(Object.values(state.record.library.sheetPresets!)[0].layout.title).toBe('最新修改')
+  } finally {
+    resume()
     server.closeAllConnections()
     server.close()
   }

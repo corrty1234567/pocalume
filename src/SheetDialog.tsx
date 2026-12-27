@@ -15,7 +15,8 @@ import {
   ZoomIn,
 } from 'lucide-react'
 import { contains, type Card, type Entity } from './model'
-import { IconBtn, Modal, Picture, SearchBox, Toggle, useApp } from './ui'
+import { Confirm, IconBtn, Modal, Picture, SearchBox, Toggle, useApp } from './ui'
+import { defaultSheet, restoreSheet, saveSheet, updateSheetTypes, type SheetDraft } from './sheetPresets'
 import {
   captionKey,
   captionLines,
@@ -34,7 +35,6 @@ import {
 import './sheet.css'
 
 type Result = Awaited<ReturnType<typeof renderSheet>>
-type SheetPreferences = Omit<SheetOptions, 'columns'> & { columns?: number }
 type SheetType = Pick<Entity, 'id' | 'name' | 'fields'> & { count: number }
 
 const formats: Record<SheetOptions['label'], string> = {
@@ -457,7 +457,7 @@ function CaptionEditor({
     () =>
       cards.map((c) => {
         const original = labelFor(idx, c, options.parts, data.records[c.id])
-        return { original, key: captionKey(c, original, options.label), people: idx.people(c) }
+        return { original, key: captionKey(c, options), people: idx.people(c) }
       }),
     [cards, idx, options.parts, options.label, data.records],
   )
@@ -487,7 +487,7 @@ function CaptionEditor({
           <h3>自訂卡名與換行</h3>
           <small>{formats[options.label]}</small>
         </div>
-        <small>點預覽選卡。修改只套用到這次圖鑑，原卡名會保留。</small>
+        <small>點預覽選卡。修改只影響輸出卡名，原卡名會保留。</small>
       </div>
       <div className="row tight">
         <IconBtn title="上一張小卡" disabled={index === 0} onClick={() => select(index - 1)}>
@@ -569,8 +569,76 @@ const panels = [
   { id: 'captions', title: '編輯卡名', Icon: Type },
 ] as const
 
+// Writes replace the entire versioned library. Debounce edits and let an
+// in-flight write finish before saving a newer draft against the new revision.
+function useSheetSave(seriesId: string, draft: SheetDraft, defaults: SheetDraft) {
+  const { data, save, busy, close } = useApp()
+  const [saved, setSaved] = useState(draft)
+  const [mode, request] = useState<'auto' | 'now' | 'close' | 'failed'>('auto')
+  const pending = !!seriesId && saved !== draft
+  useEffect(() => {
+    if (!pending) return
+    const flushHidden = () => {
+      if (document.hidden) request((current) => (current === 'auto' ? 'now' : current))
+    }
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    document.addEventListener('visibilitychange', flushHidden)
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      document.removeEventListener('visibilitychange', flushHidden)
+      window.removeEventListener('beforeunload', warn)
+    }
+  }, [pending])
+  useEffect(() => {
+    if (!pending) {
+      if (mode === 'close') close()
+      return
+    }
+    if (busy || mode === 'failed') return
+    const timer = window.setTimeout(
+      async () => {
+        const sheetPresets = { ...data.sheetPresets }
+        if (draft === defaults) delete sheetPresets[seriesId]
+        else sheetPresets[seriesId] = saveSheet(draft)
+        if (await save({ ...data, sheetPresets })) {
+          setSaved(draft)
+          request((current) => (current === 'close' ? 'close' : 'auto'))
+        } else request('failed')
+      },
+      mode === 'auto' ? 1200 : 0,
+    )
+    return () => window.clearTimeout(timer)
+  }, [pending, busy, mode, data, draft, defaults, seriesId, save, close])
+  return {
+    pending,
+    busy,
+    failed: mode === 'failed',
+    closing: mode === 'close',
+    flush: () => {
+      if (pending) request('now')
+    },
+    dismiss: () => (pending ? request('close') : close()),
+  }
+}
+
 export function SheetDialog({ cards: source }: { cards: Card[] }) {
-  const { idx, data, show: open } = useApp()
+  const { idx, data, show: open, close } = useApp()
+  const [{ seriesId, defaults, initial }] = useState(() => {
+    const first = idx.links(source[0])
+    const seriesId = source.every((c) => idx.links(c).series === first.series) ? first.series : ''
+    const group = source.every((c) => idx.links(c).group === first.group)
+    const defaults = defaultSheet(
+      seriesId ? idx.name(seriesId) : group ? idx.name(first.group) : '我的小卡圖鑑',
+    )
+    const saved = seriesId && data.sheetPresets?.[seriesId]
+    return { seriesId, defaults, initial: saved ? restoreSheet(saved) : defaults }
+  })
+  const [draft, setDraft] = useState(initial)
+  const { preferences, beforePhotos } = draft
+  const persistence = useSheetSave(seriesId, draft, defaults)
   const types = useMemo(() => {
     const counts = new Map<string, number>()
     for (const card of source) {
@@ -582,33 +650,15 @@ export function SheetDialog({ cards: source }: { cards: Card[] }) {
       .filter((t) => counts.has(t.id))
       .map((t) => ({ ...t, count: counts.get(t.id)! }))
   }, [source, idx])
-  const [included, include] = useState(() => new Set(types.map((t) => t.id)))
+  const [included, include] = useState(() => {
+    const ids = types.map((t) => t.id)
+    const allowed = new Set(initial.typeIds ?? ids)
+    const selected = ids.filter((id) => allowed.has(id))
+    // A narrower batch may have no types in common with the last export.
+    return new Set(selected.length ? selected : ids)
+  })
   // Filter the current selection once, before pagination, caption editing and export.
   const cards = useMemo(() => source.filter((c) => included.has(idx.links(c).type)), [source, included, idx])
-  const [preferences, set] = useState<SheetPreferences>(() => {
-    const first = idx.links(source[0])
-    const series = source.every((c) => idx.links(c).series === first.series)
-    const group = source.every((c) => idx.links(c).group === first.group)
-    return {
-      title: series ? idx.name(first.series) : group ? idx.name(first.group) : '我的小卡圖鑑',
-      showTitle: true,
-      subtitle: '',
-      showSubtitle: false,
-      typography: defaultTypography,
-      frame: true,
-      ornaments: true,
-      placeholder: true,
-      showType: true,
-      showPhoto: true,
-      theme: 0,
-      label: 'short',
-      parts: new Set<CaptionPart>([...batchParts, 'fallback']),
-      captionEdits: new Map(),
-      member: false,
-      owned: false,
-      back: false,
-    }
-  })
   const maxColumns = Math.max(1, Math.min(cards.length, 12))
   const autoColumns = Math.min(10, Math.round(Math.sqrt(Math.max(1, cards.length) * 1.2)))
   const columns = Math.min(maxColumns, preferences.columns ?? autoColumns)
@@ -623,7 +673,6 @@ export function SheetDialog({ cards: source }: { cards: Card[] }) {
   const [packing, pack] = useState(0)
   const [panel, setPanel] = useState<(typeof panels)[number]['id']>('layout')
   const [selected, select] = useState<number>()
-  const [beforePhotos, remember] = useState<SheetPreferences>()
   const [lines, setLines] = useState<string[][]>()
   const size = options.columns * rowsPerPage
   const total = Math.ceil(cards.length / size)
@@ -645,19 +694,29 @@ export function SheetDialog({ cards: source }: { cards: Card[] }) {
   }
   function changeTypes(next: Set<string>) {
     include(next)
+    if (seriesId && next.size) {
+      const all = new Set<string>()
+      for (const card of data.cards) {
+        const links = idx.links(card)
+        if (links.series === seriesId) all.add(links.type)
+      }
+      const typeIds = updateSheetTypes(all, new Set(types.map((t) => t.id)), next, draft.typeIds)
+      setDraft({ ...draft, typeIds })
+    }
     changePage(0)
     show(undefined)
   }
   function change(patch: Partial<SheetOptions>) {
     if (patch.columns && patch.columns !== options.columns) go(0)
     if (patch.columns || patch.parts) select(undefined)
-    remember(undefined)
     setLines(undefined)
-    set({ ...preferences, ...patch })
+    setDraft({ ...draft, preferences: { ...preferences, ...patch }, beforePhotos: undefined })
   }
   function togglePhotosOnly() {
     if (beforePhotos) {
-      change(beforePhotos)
+      setDraft({ ...draft, preferences: beforePhotos, beforePhotos: undefined })
+      setLines(undefined)
+      select(undefined)
       return
     }
     change({
@@ -673,7 +732,24 @@ export function SheetDialog({ cards: source }: { cards: Card[] }) {
       ornaments: false,
       frame: false,
     })
-    remember(preferences)
+    setDraft((next) => ({ ...next, beforePhotos: preferences }))
+  }
+  function resetSheet() {
+    open(
+      <Confirm
+        title="重設系列圖鑑設定"
+        ok="確認重設"
+        action={() => {
+          setDraft(defaults)
+          include(new Set(types.map((t) => t.id)))
+          changePage(0)
+          show(undefined)
+          setPanel('layout')
+        }}
+      >
+        將清除這個系列的版面、卡類篩選及所有自訂輸出卡名。原本的小卡資料會保留。
+      </Confirm>,
+    )
   }
   // Keep the last image visible while typing, but only offer the current result for download.
   useEffect(
@@ -725,6 +801,7 @@ export function SheetDialog({ cards: source }: { cards: Card[] }) {
   }
   async function downloadAll() {
     if (!result || packing) return
+    persistence.flush()
     pack(1)
     fail('')
     try {
@@ -762,16 +839,60 @@ export function SheetDialog({ cards: source }: { cards: Card[] }) {
       title="製作圖鑑"
       wide
       error={error}
-      busy={!!packing}
+      busy={!!packing || persistence.closing}
+      onDismiss={persistence.dismiss}
       extra={
         <>
+          {seriesId ? (
+            <div className="sheet-preset">
+              <small role="status">
+                {persistence.failed
+                  ? '系列設定未儲存'
+                  : persistence.busy || persistence.closing
+                    ? '正在儲存系列設定…'
+                    : persistence.pending
+                      ? '等待自動儲存'
+                      : draft === defaults
+                        ? '此系列會自動儲存設定'
+                        : draft === initial
+                          ? '已沿用上次的系列設定'
+                          : '系列設定已儲存'}
+              </small>
+              {persistence.failed ? (
+                <>
+                  <button className="link" onClick={persistence.flush}>
+                    重試儲存
+                  </button>
+                  <button className="link red" disabled={!!packing} onClick={() => close()}>
+                    不儲存並關閉
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="link"
+                  disabled={!!packing || persistence.busy || persistence.closing}
+                  onClick={resetSheet}
+                >
+                  <RotateCcw />
+                  重設系列設定
+                </button>
+              )}
+            </div>
+          ) : (
+            <small className="sheet-preset">跨系列製作，設定僅套用本次</small>
+          )}
           {total > 1 && (
             <button disabled={!result || !!packing || !!result.failed} className="btn" onClick={downloadAll}>
               {packing ? '製作中 ' + packing + ' / ' + total : '全部下載 ZIP'}
             </button>
           )}
           {result && !packing ? (
-            <a className="btn primary" href={result.url} download={name + suffix(page) + '.png'}>
+            <a
+              className="btn primary"
+              href={result.url}
+              download={name + suffix(page) + '.png'}
+              onClick={persistence.flush}
+            >
               <Download />
               {total > 1 ? '下載本頁 PNG' : '下載 PNG'}
             </a>
@@ -843,6 +964,9 @@ export function SheetDialog({ cards: source }: { cards: Card[] }) {
               {result ? ' · ' + result.width + ' × ' + result.height + ' px' : ''}
               {preview && !result && !error && <span role="status"> · 更新預覽中…</span>}
             </small>
+            {(['price', 'date', 'personal', 'notes'] as const).some((part) => options.parts.has(part)) && (
+              <small className="red">已勾選個人紀錄或備註，分享前請確認。</small>
+            )}
             {total > 1 && (
               <div className="row tight">
                 <IconBtn title="上一頁" disabled={!!packing || !page} onClick={() => changePage(page - 1)}>
@@ -873,7 +997,7 @@ export function SheetDialog({ cards: source }: { cards: Card[] }) {
             )}
           </div>
         </div>
-        <fieldset className="sheet-options" disabled={!!packing}>
+        <fieldset className="sheet-options" disabled={!!packing || persistence.closing}>
           <div className="sheet-tabs" role="group" aria-label="圖鑑設定">
             {panels.map(({ id, title, Icon }) => (
               <button
