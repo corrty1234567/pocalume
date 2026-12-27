@@ -113,7 +113,8 @@ dialog:has(.sheet-editor) :is(.modal-head, .modal-foot) {
 }
 .sheet-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  container-type: inline-size;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 18px 18px 0;
   padding: 4px;
   gap: 3px;
@@ -137,6 +138,59 @@ dialog:has(.sheet-editor) :is(.modal-head, .modal-foot) {
   background: var(--surface);
   color: var(--accent);
   box-shadow: 0 1px 6px #29155317;
+}
+@container (max-width: 380px) {
+  .sheet-tabs button svg {
+    display: none;
+  }
+}
+.sheet-types {
+  gap: 14px;
+}
+.sheet-types h3,
+.sheet-type small {
+  font-variant-numeric: tabular-nums;
+}
+.sheet-type-list {
+  display: grid;
+  gap: 8px;
+}
+.sheet-type {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.sheet-type:has(:checked) {
+  background: var(--soft);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+.sheet-type:has(input:focus-visible) {
+  outline: 2px solid var(--bright);
+  outline-offset: 1px;
+}
+.sheet-type .toggle {
+  flex: 1;
+  padding: 12px;
+  font-weight: 650;
+}
+.sheet-type small {
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--ink);
+}
+.sheet-type .link {
+  flex-shrink: 0;
+  padding: 11px 14px;
+  font-size: 13px;
+}
+.sheet-type .link::before {
+  content: '';
+  height: 16px;
+  border-left: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+  margin-left: -14px;
+  margin-right: 10px;
 }
 .sheet-panel {
   overflow-y: auto;

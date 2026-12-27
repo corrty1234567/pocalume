@@ -75,6 +75,71 @@ test('PNG sheet uses visible order, theme, captions and selected cards on mobile
   await page.screenshot({ path: 'test-results/sheet-mobile.png' })
   expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
 })
+test('PNG type selection filters batch and direct cards without losing order or caption edits', async ({
+  page,
+}) => {
+  const lib = fixture()
+  const [first, second] = lib.entities.filter((e) => e.kind === 'batch')
+  const gift = { ...emptyEntity('type'), name: '特典卡' }
+  const event = { ...emptyEntity('type'), name: '活動卡' }
+  lib.entities.push(gift, event, { ...emptyEntity('type'), name: '未使用卡類' })
+  second.type = gift.id
+  lib.cards[1] = { ...lib.cards[1], batch: '', series: first.series, type: event.id }
+  lib.cards.forEach((card, i) => (card.created = 10 - i))
+  await openWithState(page, lib)
+  await page.getByRole('link', { name: '小卡圖鑑' }).click()
+  await page.getByText('一鍵翻轉').click()
+  await page.getByText('製作圖鑑').click()
+  const modal = page.getByRole('dialog')
+  const click = (name: string) => modal.getByRole('button', { name, exact: true }).click()
+  const check = (name: string) => modal.getByRole('checkbox', { name, exact: true })
+  const preview = modal.getByAltText('圖鑑預覽')
+  const columns = modal.getByRole('slider', { name: '每排張數' })
+  await columns.press('End')
+  await click('編輯卡名')
+  await modal.getByLabel('輸出卡名').fill('限定版')
+  await click('選擇卡類')
+  await expect(modal.getByRole('checkbox')).toHaveCount(3)
+  await expect(modal.getByText('已選 3 / 3 種，共 4 張')).toBeVisible()
+  await expect(check('特典卡')).toBeChecked()
+  await check('測試卡類').uncheck()
+  await expect(modal.getByText('已選 2 / 3 種，共 3 張')).toBeVisible()
+  await expect(preview).toBeVisible()
+  await page.screenshot({ path: 'test-results/sheet-types.png' })
+  await click('只選活動卡')
+  await click('版面設計')
+  await expect(columns).toHaveValue('1')
+  await click('顯示內容')
+  await check('顯示卡類').uncheck()
+  await click('編輯卡名')
+  await expect(modal.locator('.sheet-spot')).toHaveCount(1)
+  await expect(modal.locator('.sheet-caption-sample small').first()).toContainText('A2')
+  await page.setViewportSize({ width: 360, height: 800 })
+  await click('選擇卡類')
+  await click('全不選')
+  await expect(modal.getByText('請至少勾選一種卡類')).toBeVisible()
+  await expect(modal.getByRole('button', { name: '下載 PNG' })).toBeDisabled()
+  await expect(modal.getByRole('button', { name: '編輯卡名' })).toBeDisabled()
+  await expect(preview).toHaveCount(0)
+  await click('全選')
+  await click('版面設計')
+  await expect(columns).toHaveValue('4')
+  await click('選擇卡類')
+  await check('活動卡').uncheck()
+  await expect(preview).toBeVisible()
+  await page.screenshot({ path: 'test-results/sheet-types-mobile.png' })
+  expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await click('編輯卡名')
+  await expect(modal.locator('.sheet-spot')).toHaveCount(3)
+  await expect(modal.getByLabel('輸出卡名')).toHaveValue('限定版')
+  await expect(modal.getByLabel('選擇要編輯的小卡').locator('option')).toHaveText([/B2/, /B1/, /A1/])
+  const download = page.waitForEvent('download')
+  await modal.getByRole('link', { name: '下載 PNG' }).click()
+  const bytes = await readFile(await (await download).path())
+  expect(bytes.readUInt32BE(16)).toBe(await preview.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+  await modal.getByLabel('關閉').click()
+  await expect(page.locator('.caption small')).toHaveText(['B2', 'B1', 'A2', 'A1'])
+})
 test('PNG multiline titles leave room above the cards and new themes change the sheet', async ({ page }) => {
   await openWithState(page, fixture())
   await page.getByRole('link', { name: '小卡圖鑑' }).click()
@@ -658,12 +723,22 @@ test('90-card PNG fits ten columns and nine rows on one sheet', async ({ page })
 })
 test('PNG sheet paginates a large gallery and exports all pages', async ({ page }) => {
   const lib = fixture()
+  const extra = { ...emptyEntity('type'), name: '排除卡類' }
+  lib.entities.push(extra)
   lib.cards = Array.from({ length: 17 }, (_, i) => ({
     ...lib.cards[0],
     id: 'card-' + i,
     order: i,
     created: 100 - i,
   }))
+  lib.cards.unshift({
+    ...lib.cards[0],
+    id: 'extra',
+    created: 101,
+    batch: '',
+    type: extra.id,
+    series: lib.entities.find((e) => e.kind === 'series')!.id,
+  })
   lib.records = {}
   await openWithState(page, lib)
   await page.getByRole('link', { name: '小卡圖鑑' }).click()
@@ -673,7 +748,12 @@ test('PNG sheet paginates a large gallery and exports all pages', async ({ page 
   await dialog.getByRole('checkbox', { name: '顯示次標題' }).check()
   await dialog.getByLabel('圖鑑次標題').fill('跨頁次標題')
   await dialog.getByRole('slider', { name: '次標題字級' }).press('End')
-  await expect(dialog.getByText('1 / 2')).toBeVisible()
+  await dialog.getByLabel('下一頁').click()
+  await expect(dialog.getByText('2 / 2')).toBeVisible()
+  await dialog.getByRole('button', { name: '選擇卡類' }).click()
+  await dialog.getByRole('checkbox', { name: '排除卡類' }).uncheck()
+  await expect(dialog.getByText('已選 1 / 2 種，共 17 張')).toBeVisible()
+  await expect(dialog.getByText('1 / 2', { exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: '編輯卡名' }).click()
   await dialog.getByLabel('輸出卡名').fill('自訂標題\n特別版')
   await expect(dialog.locator('.sheet-caption-sample strong')).toHaveText(['自訂標題', '特別版'])
@@ -704,6 +784,7 @@ test('PNG sheet paginates a large gallery and exports all pages', async ({ page 
   expect(lines.filter((s) => s === '自訂標題')).toHaveLength(1)
   expect(lines).toContain('跨頁次標題')
   expect(lines).toContain('特別版')
+  expect(lines).not.toContain('排除卡類')
   expect(lines.filter((s) => s === 'sa 2.0')).toHaveLength(15)
 })
 test('series navigation is a deep link from every overview and survives reload and editing', async ({

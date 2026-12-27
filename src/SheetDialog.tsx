@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Download,
   LayoutGrid,
+  ListFilter,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
@@ -13,8 +14,8 @@ import {
   WrapText,
   ZoomIn,
 } from 'lucide-react'
-import type { Card } from './model'
-import { IconBtn, Modal, Picture, Toggle, useApp } from './ui'
+import { contains, type Card, type Entity } from './model'
+import { IconBtn, Modal, Picture, SearchBox, Toggle, useApp } from './ui'
 import {
   captionKey,
   captionLines,
@@ -33,6 +34,8 @@ import {
 import './sheet.css'
 
 type Result = Awaited<ReturnType<typeof renderSheet>>
+type SheetPreferences = Omit<SheetOptions, 'columns'> & { columns?: number }
+type SheetType = Pick<Entity, 'id' | 'name' | 'fields'> & { count: number }
 
 const formats: Record<SheetOptions['label'], string> = {
   short: '通路與批次',
@@ -239,26 +242,96 @@ function TextOptions({
   )
 }
 
+function TypePicker({
+  types,
+  included,
+  count,
+  change,
+}: {
+  types: SheetType[]
+  included: Set<string>
+  count: number
+  change: (next: Set<string>) => void
+}) {
+  const [query, search] = useState('')
+  const visible = types.filter((t) => contains(t.name, query))
+  function toggle(id: string, checked: boolean) {
+    const next = new Set(included)
+    if (checked) next.add(id)
+    else next.delete(id)
+    change(next)
+  }
+  return (
+    <div className="stack sheet-types">
+      <div className="stack snug">
+        <div className="row between wrap">
+          <h3 aria-live="polite">
+            已選 {included.size} / {types.length} 種，共 {count} 張
+          </h3>
+          <div className="row">
+            <button
+              className="link"
+              disabled={included.size === types.length}
+              onClick={() => change(new Set(types.map((t) => t.id)))}
+            >
+              全選
+            </button>
+            <button className="link" disabled={!included.size} onClick={() => change(new Set())}>
+              全不選
+            </button>
+          </div>
+        </div>
+        <small>只收錄勾選的卡類，保留原本的小卡順序。</small>
+      </div>
+      {types.length > 8 && <SearchBox value={query} onChange={search} placeholder="搜尋卡類" />}
+      <div className="sheet-type-list" role="group" aria-label="收錄卡類">
+        {visible.map(({ id, name, count }) => (
+          <div className="sheet-type" key={id}>
+            <Toggle value={included.has(id)} onChange={(checked) => toggle(id, checked)}>
+              <span>{name}</span>
+              <small aria-hidden="true">{count} 張</small>
+            </Toggle>
+            {types.length > 1 && (
+              <button
+                className="link"
+                aria-label={'只選' + name}
+                disabled={included.size === 1 && included.has(id)}
+                onClick={() => change(new Set([id]))}
+              >
+                只選
+              </button>
+            )}
+          </div>
+        ))}
+        {!visible.length && <small>找不到符合的卡類</small>}
+      </div>
+    </div>
+  )
+}
+
 function ContentOptions({
-  cards,
+  types,
+  included,
   options,
   change,
 }: {
-  cards: Card[]
+  types: SheetType[]
+  included: Set<string>
   options: SheetOptions
   change: (patch: Partial<SheetOptions>) => void
 }) {
-  const { idx } = useApp()
-  const fields = useMemo(() => {
-    const types = new Set(cards.map((c) => idx.links(c).type))
-    return [...types].flatMap((type) =>
-      (idx.get(type)?.fields ?? []).map((f) => ({
-        key: `field:${f.id}` as const,
-        name: (types.size > 1 ? idx.name(type) + ' · ' : '') + f.name,
-        inTitle: f.inTitle,
-      })),
-    )
-  }, [cards, idx])
+  const fields = useMemo(
+    () =>
+      types
+        .filter((t) => included.has(t.id))
+        .flatMap((type) =>
+          type.fields.map((f) => ({
+            key: `field:${f.id}` as const,
+            name: (included.size > 1 ? type.name + ' · ' : '') + f.name,
+          })),
+        ),
+    [types, included],
+  )
   const { parts } = options
   function preset(label: SheetOptions['label']) {
     const next = new Set<CaptionPart>()
@@ -269,7 +342,9 @@ function ContentOptions({
     if (label === 'title') next.add('series')
     if (label === 'main' || label === 'title' || label === 'withoutSeries') next.add('main')
     if (label === 'title' || label === 'withoutSeries') {
-      for (const f of fields) if (f.inTitle) next.add(f.key)
+      for (const type of types) {
+        for (const f of type.fields) if (f.inTitle) next.add(`field:${f.id}`)
+      }
     }
     change({ label, parts: next })
   }
@@ -489,16 +564,31 @@ function CaptionEditor({
 
 const panels = [
   { id: 'layout', title: '版面設計', Icon: LayoutGrid },
+  { id: 'types', title: '選擇卡類', Icon: ListFilter },
   { id: 'content', title: '顯示內容', Icon: SlidersHorizontal },
   { id: 'captions', title: '編輯卡名', Icon: Type },
 ] as const
 
-export function SheetDialog({ cards }: { cards: Card[] }) {
+export function SheetDialog({ cards: source }: { cards: Card[] }) {
   const { idx, data, show: open } = useApp()
-  const [options, set] = useState<SheetOptions>(() => {
-    const first = idx.links(cards[0])
-    const series = cards.every((c) => idx.links(c).series === first.series)
-    const group = cards.every((c) => idx.links(c).group === first.group)
+  const types = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const card of source) {
+      const { type } = idx.links(card)
+      counts.set(type, (counts.get(type) ?? 0) + 1)
+    }
+    return idx
+      .list('type')
+      .filter((t) => counts.has(t.id))
+      .map((t) => ({ ...t, count: counts.get(t.id)! }))
+  }, [source, idx])
+  const [included, include] = useState(() => new Set(types.map((t) => t.id)))
+  // Filter the current selection once, before pagination, caption editing and export.
+  const cards = useMemo(() => source.filter((c) => included.has(idx.links(c).type)), [source, included, idx])
+  const [preferences, set] = useState<SheetPreferences>(() => {
+    const first = idx.links(source[0])
+    const series = source.every((c) => idx.links(c).series === first.series)
+    const group = source.every((c) => idx.links(c).group === first.group)
     return {
       title: series ? idx.name(first.series) : group ? idx.name(first.group) : '我的小卡圖鑑',
       showTitle: true,
@@ -511,7 +601,6 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
       showType: true,
       showPhoto: true,
       theme: 0,
-      columns: Math.min(10, Math.round(Math.sqrt(cards.length * 1.2))),
       label: 'short',
       parts: new Set<CaptionPart>([...batchParts, 'fallback']),
       captionEdits: new Map(),
@@ -520,6 +609,10 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
       back: false,
     }
   })
+  const maxColumns = Math.max(1, Math.min(cards.length, 12))
+  const autoColumns = Math.min(10, Math.round(Math.sqrt(Math.max(1, cards.length) * 1.2)))
+  const columns = Math.min(maxColumns, preferences.columns ?? autoColumns)
+  const options = useMemo(() => ({ ...preferences, columns }), [preferences, columns])
   const [page, go] = useState(0)
   const [attempt, retry] = useState(0)
   const [progress, update] = useState(0)
@@ -530,7 +623,7 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
   const [packing, pack] = useState(0)
   const [panel, setPanel] = useState<(typeof panels)[number]['id']>('layout')
   const [selected, select] = useState<number>()
-  const [beforePhotos, remember] = useState<SheetOptions>()
+  const [beforePhotos, remember] = useState<SheetPreferences>()
   const [lines, setLines] = useState<string[][]>()
   const size = options.columns * rowsPerPage
   const total = Math.ceil(cards.length / size)
@@ -550,12 +643,17 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
     setLines(undefined)
     go(next)
   }
+  function changeTypes(next: Set<string>) {
+    include(next)
+    changePage(0)
+    show(undefined)
+  }
   function change(patch: Partial<SheetOptions>) {
     if (patch.columns && patch.columns !== options.columns) go(0)
     if (patch.columns || patch.parts) select(undefined)
     remember(undefined)
     setLines(undefined)
-    set({ ...options, ...patch })
+    set({ ...preferences, ...patch })
   }
   function togglePhotosOnly() {
     if (beforePhotos) {
@@ -575,7 +673,7 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
       ornaments: false,
       frame: false,
     })
-    remember(options)
+    remember(preferences)
   }
   // Keep the last image visible while typing, but only offer the current result for download.
   useEffect(
@@ -585,9 +683,10 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
     [preview],
   )
   useEffect(() => {
-    const controller = new AbortController()
     fail('')
     update(0)
+    if (!current.length) return
+    const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
         const image = await renderSheet(
@@ -716,7 +815,17 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
                 )}
               </div>
             )}
-            {!result && (!preview || error) && (
+            {!cards.length && (
+              <div className="sheet-loading" role="status">
+                <strong>請至少勾選一種卡類</strong>
+                {panel !== 'types' && (
+                  <button className="link center" onClick={() => setPanel('types')}>
+                    前往選擇卡類
+                  </button>
+                )}
+              </div>
+            )}
+            {!!cards.length && !result && (!preview || error) && (
               <div className="sheet-loading" role="status">
                 <strong>{error ? '預覽失敗' : '正在製作圖鑑'}</strong>
                 {!error && <progress max={current.length} value={progress} />}
@@ -730,7 +839,8 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
           </div>
           <div className="sheet-meta row between wrap">
             <small>
-              {cards.length} 張小卡{result ? ' · ' + result.width + ' × ' + result.height + ' px' : ''}
+              {cards.length} 張小卡{included.size < types.length && ' · 已篩選卡類'}
+              {result ? ' · ' + result.width + ' × ' + result.height + ' px' : ''}
               {preview && !result && !error && <span role="status"> · 更新預覽中…</span>}
             </small>
             {total > 1 && (
@@ -766,7 +876,12 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
         <fieldset className="sheet-options" disabled={!!packing}>
           <div className="sheet-tabs" role="group" aria-label="圖鑑設定">
             {panels.map(({ id, title, Icon }) => (
-              <button key={id} aria-pressed={panel === id} onClick={() => setPanel(id)}>
+              <button
+                key={id}
+                aria-pressed={panel === id}
+                disabled={id === 'captions' && !cards.length}
+                onClick={() => setPanel(id)}
+              >
                 <Icon size={17} />
                 {title}
               </button>
@@ -795,7 +910,12 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
                   change={change}
                 />
               ))}
-            {panel === 'content' && <ContentOptions cards={cards} options={options} change={change} />}
+            {panel === 'types' && (
+              <TypePicker types={types} included={included} count={cards.length} change={changeTypes} />
+            )}
+            {panel === 'content' && (
+              <ContentOptions types={types} included={included} options={options} change={change} />
+            )}
             {panel === 'layout' && (
               <div className="stack sheet-layout">
                 <TextOptions
@@ -812,9 +932,9 @@ export function SheetDialog({ cards }: { cards: Card[] }) {
                     type="range"
                     aria-label="每排張數"
                     min="1"
-                    max={Math.min(cards.length, 12)}
+                    max={maxColumns}
                     value={options.columns}
-                    disabled={cards.length === 1}
+                    disabled={cards.length <= 1}
                     onChange={(e) => change({ columns: Number(e.target.value) })}
                   />
                 </label>
