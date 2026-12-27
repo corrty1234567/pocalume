@@ -90,6 +90,8 @@ export type Settings = {
 }
 export type Library = {
   cardOrders?: string[][]
+  // Exact orders carried forward when cards were added. Keep only live versions.
+  extendedOrders?: string[][]
   entities: Entity[]
   cards: Card[]
   records: Record<string, Collection>
@@ -172,11 +174,15 @@ const collator = new Intl.Collator('zh-Hant', { numeric: true, sensitivity: 'bas
 export const compare = collator.compare
 export const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.order
 
+function exactOrder(orders: string[][] | undefined, cards: Map<string, Card> | Set<string>) {
+  return orders?.find((ids) => ids.length === cards.size && ids.every((id) => cards.has(id)))
+}
+
 // A saved permutation also identifies its set. Never apply a subset or a superset.
 export function savedOrder(lib: Library, cards: Card[]) {
-  if (!lib.cardOrders?.length) return
+  if (!lib.cardOrders?.length && !lib.extendedOrders?.length) return
   const byId = new Map(cards.map((c) => [c.id, c]))
-  const order = lib.cardOrders.find((ids) => ids.length === byId.size && ids.every((id) => byId.has(id)))
+  const order = exactOrder(lib.cardOrders, byId) ?? exactOrder(lib.extendedOrders, byId)
   return order?.map((id) => byId.get(id)!)
 }
 
@@ -184,10 +190,70 @@ export function orderCards(lib: Library, cards: Card[]): Library {
   const ids = new Set(cards.map((c) => c.id))
   if (ids.size !== cards.length || lib.cards.filter((c) => ids.has(c.id)).length !== ids.size)
     throw Error('小卡清單已變更，請重新排序。')
-  const others = (lib.cardOrders || []).filter(
-    (order) => order.length !== ids.size || !order.every((id) => ids.has(id)),
+  const otherSet = (order: string[]) => order.length !== ids.size || !order.every((id) => ids.has(id))
+  return {
+    ...lib,
+    cardOrders: [[...ids], ...(lib.cardOrders || []).filter(otherSet)],
+    extendedOrders: lib.extendedOrders?.filter(otherSet),
+  }
+}
+
+// Only at insertion time do we know the exact members of each list before it grew.
+// A smaller batch, search result or collection is never evidence of a series order.
+export function extendCardOrders(before: Library, next: Library): Library {
+  if (
+    next.cards.length <= before.cards.length ||
+    (!before.cardOrders?.length && !before.extendedOrders?.length)
   )
-  return { ...lib, cardOrders: [[...ids], ...others] }
+    return next
+  const existing = new Set(before.cards.map((c) => c.id))
+  const idx = makeIndex(next.entities)
+  const lists = new Map<string, { old: Set<string>; added: string[] }>()
+  for (const card of next.cards) {
+    const { series, group, type, channel } = idx.links(card)
+    const status = next.records[card.id]?.status || '未收藏'
+    const keys = [':all', series, group, card.batch, type, channel, ...card.members, 'status:' + status]
+    for (const key of new Set(keys)) {
+      if (!key) continue
+      let list = lists.get(key)
+      if (!list) {
+        list = { old: new Set(), added: [] }
+        lists.set(key, list)
+      }
+      if (existing.has(card.id)) list.old.add(card.id)
+      else list.added.push(card.id)
+    }
+  }
+  const extendedOrders: string[][] = []
+  for (const { old, added } of lists.values()) {
+    if (old.size < 2) continue
+    // Unchanged manual orders already live in cardOrders.
+    const order =
+      (added.length ? exactOrder(before.cardOrders, old) : undefined) ??
+      exactOrder(before.extendedOrders, old)
+    if (!order) continue
+    const ids = added.length ? new Set([...old, ...added]) : old
+    if (exactOrder(next.cardOrders, ids) || exactOrder(extendedOrders, ids)) continue
+    extendedOrders.push(added.length ? [...order, ...added] : order)
+  }
+  return { ...next, extendedOrders }
+}
+
+// Older versions stored only the IDs, not the page that was sorted. Offer a
+// preview only when the missing cards form a newer prefix in the default order.
+export function previousSeriesOrder(lib: Library, newestFirst: Card[]) {
+  if (!lib.cardOrders?.length || newestFirst.length < 3) return
+  const positions = new Map(newestFirst.map((c, i) => [c.id, i]))
+  let best: string[] | undefined
+  for (const order of lib.cardOrders) {
+    const start = newestFirst.length - order.length
+    if (start <= 0 || order.length <= (best?.length ?? 1)) continue
+    if (newestFirst[start - 1].order >= newestFirst[start].order) continue
+    if (order.every((id) => (positions.get(id) ?? -1) >= start)) best = order
+  }
+  if (!best) return
+  const additions = newestFirst.slice(0, newestFirst.length - best.length)
+  return { count: best.length, ids: [...best, ...additions.map((c) => c.id)] }
 }
 const part = (s?: string) => (s?.trim() === '不適用' ? '' : s?.trim() || '')
 export function display(value: string | undefined) {

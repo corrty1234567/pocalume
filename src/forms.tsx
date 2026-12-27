@@ -6,6 +6,7 @@ import {
   defaults,
   emptyCard,
   emptyRecord,
+  extendCardOrders,
   matchesBatch,
   move,
   signature,
@@ -447,7 +448,7 @@ export function CardForm({
       : [...cards, ...data.cards]
     if (
       await save(
-        { ...data, cards: next, records },
+        extendCardOrders(data, { ...data, cards: next, records }),
         edit ? '小卡已更新' : '已新增 ' + cards.length + ' 張小卡',
       )
     )

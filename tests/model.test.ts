@@ -3,9 +3,12 @@ import assert from 'node:assert/strict'
 import { fixture } from './fixtures'
 import { appendDraft } from '../src/draft'
 import { cleanLegacyLibrary } from '../src/migration'
+import { validate } from '../src/validation'
 import {
   savedOrder,
   orderCards,
+  extendCardOrders,
+  previousSeriesOrder,
   cardError,
   defaults,
   emptyEntity,
@@ -306,4 +309,49 @@ test('orders match exact card sets only and replace just the matching permutatio
   assert.deepEqual(savedOrder(two, [a, b, c]), [a, c, b])
   assert.deepEqual(savedOrder(two, [a, b, d]), [d, b, a])
   assert.throws(() => orderCards(lib, [a, a]))
+})
+
+test('successive additions extend the exact series, batch and gallery orders independently', () => {
+  const lib = fixture()
+  const [a, b, c, d] = lib.cards
+  const { series, type } = makeIndex(lib.entities).links(a)
+  const x = { ...a, id: 'x', batch: '', series, type }
+  const y = { ...b, id: 'y' }
+  const z = { ...a, id: 'z' }
+  const start = orderCards(orderCards(lib, [b, a]), [d, a, c, b])
+  const first = extendCardOrders(start, { ...start, cards: [x, ...start.cards] })
+  assert.deepEqual(savedOrder(first, [a, b, x]), [b, a, x])
+  assert.deepEqual(savedOrder(first, [a, b]), [b, a])
+  assert.deepEqual(savedOrder(first, first.cards), [d, a, c, b, x])
+  assert.equal(savedOrder(first, [c, d]), undefined)
+  const changed = orderCards(first, [x, a, b])
+  const second = extendCardOrders(changed, { ...changed, cards: [y, ...changed.cards] })
+  const third = extendCardOrders(second, { ...second, cards: [z, ...second.cards] })
+  const restored = validate(JSON.parse(JSON.stringify(third)))
+  assert.deepEqual(savedOrder(restored, [z, y, x, b, a]), [x, a, b, y, z])
+  assert.deepEqual(savedOrder(restored, [b, a, y, z]), [b, a, y, z])
+  assert.deepEqual(savedOrder(restored, restored.cards), [d, a, c, b, x, y, z])
+  assert.equal(savedOrder(restored, [b, a, y]), undefined)
+  assert.equal(savedOrder(restored, [b, a, z]), undefined)
+  assert.equal(savedOrder(restored, [a, c]), undefined)
+  assert.deepEqual(start.cardOrders, [
+    [d.id, a.id, c.id, b.id],
+    [b.id, a.id],
+  ])
+  assert.throws(() => validate({ ...third, extendedOrders: [[a.id, 'missing']] }))
+})
+
+test('a smaller saved set cannot silently become a series order, even if it has the oldest cards', () => {
+  const lib = fixture()
+  const [a, b, c] = lib.cards
+  const { series, type } = makeIndex(lib.entities).links(a)
+  const x = { ...a, id: 'x', batch: '', series, type, order: -1 }
+  const y = { ...b, id: 'y', order: -2 }
+  const old = orderCards({ ...lib, cards: [x, ...lib.cards] }, [b, a])
+  const next = extendCardOrders(old, { ...old, cards: [y, ...old.cards] })
+  assert.equal(savedOrder(next, [y, x, a, b]), undefined)
+  assert.deepEqual(savedOrder(next, [y, a, b]), [b, a, y])
+  assert.deepEqual(previousSeriesOrder(next, [y, x, a, b]), { count: 2, ids: [b.id, a.id, y.id, x.id] })
+  assert.equal(previousSeriesOrder(next, [y, a, x, b]), undefined)
+  assert.equal(previousSeriesOrder(next, [y, x, a, c]), undefined)
 })

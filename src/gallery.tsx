@@ -14,6 +14,7 @@ import {
   Grid2X2,
   Grid3X3,
   Heart,
+  History,
   Image,
   LayoutGrid,
   Pencil,
@@ -70,13 +71,15 @@ function useDelete() {
           const keys = new Set(cards.map((c) => c.id))
           const records = { ...data.records }
           for (const id of keys) delete records[id]
+          const unaffected = (order: string[]) => !order.some((id) => keys.has(id))
           if (
             await save(
               {
                 ...data,
                 records,
                 cards: data.cards.filter((c) => !keys.has(c.id)),
-                cardOrders: data.cardOrders?.filter((order) => !order.some((id) => keys.has(id))),
+                cardOrders: data.cardOrders?.filter(unaffected),
+                extendedOrders: data.extendedOrders?.filter(unaffected),
               },
               '小卡已刪除',
             )
@@ -333,16 +336,18 @@ function landingIndex(grid: HTMLElement, x: number, y: number) {
 
 export function CardGrid({
   cards,
+  previous,
   scope,
   bulk,
   onSaved,
 }: {
   cards: Card[]
+  previous?: { count: number; ids: string[] }
   scope?: string
   bulk?: BulkSelection
   onSaved?: () => void
 }) {
-  const { data, save, busy, show } = useApp()
+  const { data, save, busy, show, toast } = useApp()
   const [reverse, flip] = useState(false)
   const [draft, setDraft] = useState<string[] | null>(null)
   const [picked, pick] = useState<number | null>(null)
@@ -613,6 +618,19 @@ export function CardGrid({
             <button className="btn" disabled={busy} onClick={() => setDraft(list.map((c) => c.id))}>
               <Grip />
               自由排序
+            </button>
+          )}
+          {!editing && !reverse && previous && (
+            <button
+              className="btn soft"
+              disabled={busy}
+              onClick={() => {
+                setDraft(previous.ids)
+                toast('已預覽舊排序，請確認卡片位置後再按「儲存順序」。')
+              }}
+            >
+              <History />
+              預覽舊排序（{previous.count} 張）
             </button>
           )}
           {!editing && exportButton}

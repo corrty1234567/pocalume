@@ -19,6 +19,7 @@ import {
 import {
   compare,
   byOrder,
+  previousSeriesOrder,
   savedOrder,
   display,
   contains,
@@ -283,7 +284,9 @@ export function SeriesPage({ series }: { series?: Entity }) {
     )
   const batches = idx.menu('batch').filter((b) => b.series === series.id)
   const matching = data.cards.filter((c) => idx.links(c).series === series.id)
-  const cards = savedOrder(data, matching) ?? matching.sort(byOrder)
+  const saved = savedOrder(data, matching)
+  const cards = saved ?? matching.sort(byOrder)
+  const previous = saved ? undefined : previousSeriesOrder(data, cards)
   const grouped = seriesMap(cards, (c) => c.batch)
   const addBatch = () => show(<EntityForm kind="batch" group={series.group} series={series.id} />)
   return (
@@ -344,7 +347,7 @@ export function SeriesPage({ series }: { series?: Entity }) {
           )}
         </Section>
         {cards.length ? (
-          <CardGrid cards={cards} />
+          <CardGrid cards={cards} previous={previous} />
         ) : (
           <Empty text="這個系列還沒有小卡">
             <button className="btn primary" onClick={() => show(<CardForm seriesId={series.id} />)}>

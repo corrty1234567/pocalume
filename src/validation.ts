@@ -50,16 +50,19 @@ export function validate(data: Library) {
       invalid()
     ids.add(c.id)
   }
-  if (data.cardOrders !== undefined) {
+  if (data.cardOrders !== undefined || data.extendedOrders !== undefined) {
     const cardIds = new Set(cards.map((c) => c.id))
-    if (!Array.isArray(data.cardOrders)) invalid()
-    for (const order of data.cardOrders) {
-      if (
-        !validStrings(order) ||
-        new Set(order).size !== order.length ||
-        !order.every((id) => cardIds.has(id))
-      )
-        invalid()
+    for (const orders of [data.cardOrders, data.extendedOrders]) {
+      if (orders === undefined) continue
+      if (!Array.isArray(orders)) invalid()
+      for (const order of orders) {
+        if (
+          !validStrings(order) ||
+          new Set(order).size !== order.length ||
+          !order.every((id) => cardIds.has(id))
+        )
+          invalid()
+      }
     }
   }
   for (const [id, r] of Object.entries(records)) {

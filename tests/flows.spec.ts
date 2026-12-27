@@ -833,6 +833,51 @@ test('collection shares order with an identical batch but not the full gallery',
   await page.getByRole('link', { name: '小卡圖鑑', exact: true }).click()
   await expect(names).toHaveText(['A1', 'A2', 'B1', 'B2'])
 })
+test('preview a possible old series order, cancel or save it, then add a card to its batch', async ({
+  page,
+}) => {
+  const lib = fixture()
+  const batch = lib.entities.find((e) => e.id === lib.cards[0].batch)!
+  lib.cards.unshift({
+    ...emptyCard(),
+    series: batch.series,
+    type: batch.type,
+    all: true,
+    order: -1,
+    front: { key: 'front' },
+  })
+  await openWithState(page, lib)
+  const names = page.locator('.caption small')
+  const save = page.getByText('儲存順序', { exact: true })
+  await page.goto('/batches/' + batch.id)
+  await page.getByText('一鍵翻轉').click()
+  await save.click()
+  await expect(save).toHaveCount(0)
+  await page.goto('/series/group_a/series_a')
+  await expect(names).toHaveText(['全團', 'A1', 'A2'])
+  const preview = page.getByRole('button', { name: '預覽舊排序（2 張）' })
+  await preview.click()
+  await expect(names).toHaveText(['A2', 'A1', '全團'])
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(names).toHaveText(['全團', 'A1', 'A2'])
+  await preview.click()
+  await save.click()
+  await expect(save).toHaveCount(0)
+  await page.reload()
+  await expect(names).toHaveText(['A2', 'A1', '全團'])
+  await expect(preview).toHaveCount(0)
+  const { top, click, option } = ui(page)
+  await page.getByRole('button', { name: '新增小卡' }).click()
+  await option('批次', 'Group A｜')
+  await top().getByLabel('上傳正面圖片（可多選）').setInputFiles(card1)
+  await expect(top().locator('.edit-img img')).toBeVisible()
+  await click('A1')
+  await click('A2')
+  await click('儲存小卡')
+  await expect(names).toHaveText(['A2', 'A1', '全團', 'A1、A2'])
+  await page.goto('/batches/' + batch.id)
+  await expect(names).toHaveText(['A2', 'A1', 'A1、A2'])
+})
 test('preview the final order across rows, cancel or drop at the shown rank', async ({ page }) => {
   const lib = fixture()
   lib.cards.forEach((c, i) => {
@@ -1356,6 +1401,11 @@ test('add multiple cards from a series without selecting its batch and change th
   const { top, click, option, button, input } = ui(page)
   await openWithState(page, fixture())
   await page.locator('a[href="/series/group_a/series_a"]').first().click()
+  const names = page.locator('.caption small')
+  await page.getByText('一鍵翻轉').click()
+  await page.getByText('儲存順序').click()
+  await expect(page.getByText('儲存順序')).toHaveCount(0)
+  await expect(names).toHaveText(['A2', 'A1'])
   await page.getByRole('button', { name: '新增小卡' }).click()
   await expect(button('批次')).toHaveText('不指定批次')
   await expect(button('系列')).toContainText('Group A｜Series A')
@@ -1368,6 +1418,14 @@ test('add multiple cards from a series without selecting its batch and change th
   await click('A2')
   await click('儲存 2 張小卡')
   await expect(page.locator('.series-detail article')).toHaveCount(4)
+  await expect(names).toHaveText(['A2', 'A1', 'A1', 'A2'])
+  await page.reload()
+  await expect(names).toHaveText(['A2', 'A1', 'A1', 'A2'])
+  await page.getByText('在圖鑑中查看').click()
+  await expect(page.getByLabel('排序方式')).toHaveText('自訂順序')
+  await expect(names).toHaveText(['A2', 'A1', 'A1', 'A2'])
+  await page.goBack()
+  await expect(page.locator('.series-detail')).toBeVisible()
   await page.getByRole('link', { name: '小卡圖鑑' }).click()
   await page.getByLabel('全站搜尋').fill('無批次')
   await expect(page.locator('article')).toHaveCount(2)

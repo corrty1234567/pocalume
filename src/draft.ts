@@ -1,4 +1,4 @@
-import type { Library } from './model'
+import { extendCardOrders, type Library } from './model'
 import { validate } from './validation'
 
 // IDs survive export, so importing the same draft twice is a no-op. Never
@@ -12,7 +12,9 @@ export function appendDraft(current: Library, draft: Library) {
   for (const c of cards) {
     if (draft.records[c.id]) records[c.id] = draft.records[c.id]
   }
-  const orders = draft.cardOrders?.filter((ids) => ids.some((id) => added.has(id))) ?? []
+  const orders = [...(draft.cardOrders ?? []), ...(draft.extendedOrders ?? [])].filter((ids) =>
+    ids.some((id) => added.has(id)),
+  )
   const library = validate({
     ...current,
     cards: [...current.cards, ...cards],
@@ -20,5 +22,5 @@ export function appendDraft(current: Library, draft: Library) {
     records,
     cardOrders: [...(current.cardOrders ?? []), ...orders],
   })
-  return { library, cards: cards.length, entities: entities.length }
+  return { library: extendCardOrders(current, library), cards: cards.length, entities: entities.length }
 }

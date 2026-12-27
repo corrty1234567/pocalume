@@ -223,6 +223,41 @@ test('draft ZIP requires confirmation and never replaces existing cloud pictures
   }
 })
 
+test('a copied card follows the saved series order on a second device', async ({ page, browser }) => {
+  const { server } = mockCloud()
+  server.listen(4183, '127.0.0.1')
+  await once(server, 'listening')
+  const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } })
+  try {
+    for (const device of [page, phone]) await device.route(googleScript, (route) => route.abort())
+    await page.goto('/')
+    await localLibrary(page)
+    await page.getByRole('button', { name: '使用 Google 登入' }).click()
+    await page.getByRole('button', { name: '匯入雲端' }).click()
+    await page.getByRole('button', { name: '確認匯入' }).click()
+    await expect(page.locator('article')).toHaveCount(4)
+    const series = '/series/group_a/series_a'
+    await page.goto(series)
+    await page.getByText('一鍵翻轉').click()
+    await page.getByText('儲存順序').click()
+    await expect(page.getByText('儲存順序')).toHaveCount(0)
+    await page.locator('.series-detail article .open-card').first().click()
+    await page.getByRole('button', { name: '複製', exact: true }).click()
+    await page.getByRole('button', { name: '新增卡名' }).click()
+    await page.getByLabel('自訂卡名 1').fill('新版')
+    await page.getByRole('button', { name: '儲存小卡' }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+    await phone.goto(series)
+    await phone.getByRole('button', { name: '使用 Google 登入' }).click()
+    await expect(phone.locator('.caption small')).toHaveText(['A2', 'A1', 'A2'])
+    await expect(phone.locator('.caption strong').last()).toContainText('新版')
+  } finally {
+    await phone.close()
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
 test('failed refresh stops repeated token requests and keeps the session for recovery', async ({ page }) => {
   const { server, state } = mockCloud()
   server.listen(4183, '127.0.0.1')
